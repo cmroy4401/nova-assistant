@@ -34,19 +34,12 @@ class MainActivity : Activity() {
 
     private fun updateProviderBadge() {
         val key = NovaBrain.apiKey.trim()
-        when {
-            key.startsWith("gsk_") -> {
-                subtitleText.text = "⚡ Groq Active"
-                subtitleText.setTextColor(Color.parseColor("#22D3EE"))
-            }
-            key.isNotEmpty() -> {
-                subtitleText.text = "● FreeAI Active"
-                subtitleText.setTextColor(Color.parseColor("#F5C542"))
-            }
-            else -> {
-                subtitleText.text = "⚠ API Key set karein"
-                subtitleText.setTextColor(Color.parseColor("#FB923C"))
-            }
+        if (key.isNotEmpty()) {
+            subtitleText.text = "⚡ Groq Active"
+            subtitleText.setTextColor(Color.parseColor("#22D3EE"))
+        } else {
+            subtitleText.text = "⚠ Groq Key set karein"
+            subtitleText.setTextColor(Color.parseColor("#FB923C"))
         }
     }
 
@@ -330,12 +323,12 @@ class MainActivity : Activity() {
         }
 
         val label = TextView(this).apply {
-            text = "API Key (Groq 'gsk_...' Fast ya FreeAI):"
+            text = "Groq API Key (gsk_...):"
             textSize = 13f
         }
 
         val keyBox = EditText(this).apply {
-            hint = "Apni Groq ya FreeAI Key paste karein"
+            hint = "Apni Groq Key paste karein"
             setText(NovaBrain.apiKey)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
