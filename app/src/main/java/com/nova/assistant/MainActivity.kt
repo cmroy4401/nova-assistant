@@ -2,6 +2,7 @@ package com.nova.assistant
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -20,181 +22,183 @@ class MainActivity : Activity() {
     private lateinit var chatContainer: LinearLayout
     private lateinit var scrollView: ScrollView
     private lateinit var messageInput: EditText
-    private lateinit var apiKeyInput: EditText
     private val prefs by lazy { getSharedPreferences("nova_prefs", Context.MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        try {
-            NovaBrain.apiKey = prefs.getString("freeai_key", "") ?: ""
+        NovaBrain.apiKey = prefs.getString("freeai_key", "") ?: ""
 
-            val rootLayout = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundColor(Color.parseColor("#0D1030"))
-                setPadding(24, 32, 24, 24)
-            }
-
-            // 1. Header
-            val header = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(8, 8, 8, 16)
-            }
-
-            val titleText = TextView(this).apply {
-                text = "👑 Nova"
-                textSize = 24f
-                setTextColor(Color.parseColor("#F5C542"))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-
-            val startBtn = Button(this).apply {
-                text = "▶ Start Nova"
-                setTextColor(Color.parseColor("#0D1030"))
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#F5C542"))
-                    cornerRadius = 24f
-                }
-                setOnClickListener { checkPermissionsAndStartNova() }
-            }
-
-            header.addView(titleText)
-            header.addView(startBtn)
-            rootLayout.addView(header)
-
-            // 2. Setup Bar (FreeAI API Key + Accessibility Button)
-            val setupBar = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, 16)
-            }
-
-            apiKeyInput = EditText(this).apply {
-                hint = "FreeAI API Key yahan paste karein..."
-                setText(NovaBrain.apiKey)
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.GRAY)
-                textSize = 13f
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-
-            val saveKeyBtn = Button(this).apply {
-                text = "Save"
-                textSize = 12f
-                setOnClickListener {
-                    val key = apiKeyInput.text.toString().trim()
-                    prefs.edit().putString("freeai_key", key).apply()
-                    NovaBrain.apiKey = key
-                    Toast.makeText(this@MainActivity, "FreeAI Key Saved!", Toast.LENGTH_SHORT).show()
-                }
-            }
-
-            val accessBtn = Button(this).apply {
-                text = "⚙ Access"
-                textSize = 12f
-                setOnClickListener {
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                }
-            }
-
-            setupBar.addView(apiKeyInput)
-            setupBar.addView(saveKeyBtn)
-            setupBar.addView(accessBtn)
-            rootLayout.addView(setupBar)
-
-            // 3. Single Persistent Scrollable Chat Area
-            scrollView = ScrollView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    0,
-                    1f
-                )
-            }
-
-            chatContainer = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(8, 8, 8, 8)
-            }
-            scrollView.addView(chatContainer)
-            rootLayout.addView(scrollView)
-
-            loadSavedChat()
-
-            NovaForegroundService.onVoiceCommandReceived = { userText, novaReply ->
-                runOnUiThread {
-                    appendAndSaveMessage("You", userText)
-                    appendAndSaveMessage("Nova", novaReply)
-                }
-            }
-
-            // 4. Bottom Input Box + Paper Plane Send Arrow
-            val inputRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(8, 12, 8, 8)
-            }
-
-            messageInput = EditText(this).apply {
-                hint = "Boliye ya type karein (optional)..."
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.LTGRAY)
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#1A1F4D"))
-                    cornerRadius = 40f
-                }
-                setPadding(32, 24, 32, 24)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-
-            val sendBtn = TextView(this).apply {
-                text = "➤"
-                textSize = 24f
-                gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#0D1030"))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#F5C542"))
-                }
-                val size = 120
-                layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                    setMargins(16, 0, 0, 0)
-                }
-                setOnClickListener {
-                    val cmd = messageInput.text.toString().trim()
-                    if (cmd.isNotEmpty()) {
-                        messageInput.setText("")
-                        appendAndSaveMessage("You", cmd)
-                        runCommand(cmd)
-                    }
-                }
-            }
-
-            inputRow.addView(messageInput)
-            inputRow.addView(sendBtn)
-            rootLayout.addView(inputRow)
-
-            setContentView(rootLayout)
-        } catch (e: Exception) {
-            val errorText = TextView(this).apply {
-                text = "Error: ${e.message}"
-                setTextColor(Color.WHITE)
-                setPadding(32, 32, 32, 32)
-            }
-            setContentView(errorText)
+        val rootLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0D1030"))
+            setPadding(24, 32, 24, 24)
         }
+
+        // 1. Clean Top Header (Sirf Nova Title, Settings Gear Icon, aur Start Button)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(8, 8, 8, 20)
+        }
+
+        val titleText = TextView(this).apply {
+            text = "👑 Nova"
+            textSize = 24f
+            setTextColor(Color.parseColor("#F5C542"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val settingsBtn = TextView(this).apply {
+            text = "⚙️"
+            textSize = 22f
+            setPadding(20, 10, 24, 10)
+            setOnClickListener { showSettingsDialog() }
+        }
+
+        val startBtn = Button(this).apply {
+            text = "▶ Start Nova"
+            setTextColor(Color.parseColor("#0D1030"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F5C542"))
+                cornerRadius = 24f
+            }
+            setOnClickListener { checkPermissionsAndStartNova() }
+        }
+
+        header.addView(titleText)
+        header.addView(settingsBtn)
+        header.addView(startBtn)
+        rootLayout.addView(header)
+
+        // 2. Single Persistent Scrollable Chat Area
+        scrollView = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+
+        chatContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(8, 8, 8, 8)
+        }
+        scrollView.addView(chatContainer)
+        rootLayout.addView(scrollView)
+
+        loadSavedChat()
+
+        NovaForegroundService.onVoiceCommandReceived = { userText, novaReply ->
+            runOnUiThread {
+                appendAndSaveMessage("You", userText)
+                appendAndSaveMessage("Nova", novaReply)
+            }
+        }
+
+        // 3. Bottom Input Box + Paper Plane Send Arrow
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(8, 12, 8, 8)
+        }
+
+        messageInput = EditText(this).apply {
+            hint = "Boliye ya type karein (optional)..."
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.LTGRAY)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1A1F4D"))
+                cornerRadius = 40f
+            }
+            setPadding(32, 24, 32, 24)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val sendBtn = TextView(this).apply {
+            text = "➤"
+            textSize = 24f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#0D1030"))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#F5C542"))
+            }
+            val size = 120
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                setMargins(16, 0, 0, 0)
+            }
+            setOnClickListener {
+                val cmd = messageInput.text.toString().trim()
+                if (cmd.isNotEmpty()) {
+                    messageInput.setText("")
+                    appendAndSaveMessage("You", cmd)
+                    runCommand(cmd)
+                }
+            }
+        }
+
+        inputRow.addView(messageInput)
+        inputRow.addView(sendBtn)
+        rootLayout.addView(inputRow)
+
+        setContentView(rootLayout)
+    }
+
+    // Hidden Settings Popup for API Key & Accessibility
+    private fun showSettingsDialog() {
+        val dialogLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 32, 48, 16)
+        }
+
+        val label = TextView(this).apply {
+            text = "FreeAI API Key (Hidden & Secure):"
+            textSize = 14f
+        }
+
+        val keyBox = EditText(this).apply {
+            hint = "Apni FreeAI Key paste karein"
+            setText(NovaBrain.apiKey)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+
+        val accessButton = Button(this).apply {
+            text = "⚙ Accessibility Permission Kholen"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
+
+        dialogLayout.addView(label)
+        dialogLayout.addView(keyBox)
+        dialogLayout.addView(accessButton)
+
+        AlertDialog.Builder(this)
+            .setTitle("👑 Nova Settings")
+            .setView(dialogLayout)
+            .setPositiveButton("Save") { _, _ ->
+                val newKey = keyBox.text.toString().trim()
+                prefs.edit().putString("freeai_key", newKey).apply()
+                NovaBrain.apiKey = newKey
+                Toast.makeText(this, "API Key Securely Saved!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun runCommand(command: String) {
         val service = NovaAccessibilityService.instance
         if (service != null) {
+            FloatingOrbService.currentBubbleText = command
             service.executeUserGoal(command) { reply ->
+                FloatingOrbService.currentBubbleText = ""
                 runOnUiThread {
                     appendAndSaveMessage("Nova", reply)
                 }
             }
         } else {
-            appendAndSaveMessage("Nova", "⚠️ Pehle upar '⚙ Access' button dabakar Nova Accessibility on karein.")
+            appendAndSaveMessage("Nova", "⚠️ Pehle upar '⚙️' दबाकर Accessibility Permission on karein.")
         }
     }
 
@@ -208,7 +212,7 @@ class MainActivity : Activity() {
     private fun loadSavedChat() {
         val history = prefs.getString("chat_history", "") ?: ""
         if (history.isBlank()) {
-            addBubbleToUI("Nova", "Namaste! Main Nova hoon. '▶ Start Nova' dabayein aur 'Hey Nova' bolkar kaam batayein.")
+            addBubbleToUI("Nova", "Namaste! Main Nova hoon. Upar '⚙️' se API Key aur Accessibility set karein, fir '▶ Start Nova' dabayein.")
             return
         }
         history.split("\n").filter { it.contains(":::") }.forEach { line ->
@@ -261,11 +265,11 @@ class MainActivity : Activity() {
 
         val voiceIntent = Intent(this, NovaForegroundService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-startForegroundService(voiceIntent)
-} else {
-startService(voiceIntent)
-}
-startService(Intent(this, FloatingOrbService::class.java))
-Toast.makeText(this, "👑 Nova chalu ho gaya hai!", Toast.LENGTH_SHORT).show()
-}
+            startForegroundService(voiceIntent)
+        } else {
+            startService(voiceIntent)
+        }
+        startService(Intent(this, FloatingOrbService::class.java))
+        Toast.makeText(this, "👑 Nova sun raha hai — 'Hey Nova' bolein!", Toast.LENGTH_SHORT).show()
+    }
 }
