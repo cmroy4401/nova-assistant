@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Royal Gold Wave: sunehri ring + andar gold wave bars -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:pathData="M54,20 a34,34 0 1,0 0,68 a34,34 0 1,0 0,-68"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#F5C542"
+        android:strokeWidth="4" />
+
+    <path
+        android:pathData="M31,45 h6 v18 h-6 Z"
+        android:fillColor="#F5C542"
+        android:strokeColor="#F5C542"
+        android:strokeWidth="2"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M41,39 h6 v30 h-6 Z"
+        android:fillColor="#F5C542"
+        android:strokeColor="#F5C542"
+        android:strokeWidth="2"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M51,34 h6 v40 h-6 Z"
+        android:fillColor="#F5C542"
+        android:strokeColor="#F5C542"
+        android:strokeWidth="2"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M61,40 h6 v28 h-6 Z"
+        android:fillColor="#F5C542"
+        android:strokeColor="#F5C542"
+        android:strokeWidth="2"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M71,46 h6 v16 h-6 Z"
+        android:fillColor="#F5C542"
+        android:strokeColor="#F5C542"
+        android:strokeWidth="2"
+        android:strokeLineJoin="round" />
+</vector>
