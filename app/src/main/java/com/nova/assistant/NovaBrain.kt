@@ -118,12 +118,14 @@ object NovaBrain {
                         } catch (_: Exception) { "" } ?: ""
                         lastErrorMsg = "Error ${response.code} ($modelName)" +
                             if (errDetail.isNotBlank()) ": ${errDetail.take(80)}" else ""
+                        NovaLogger.log("AI", lastErrorMsg)
                         return@use
                     }
 
                     val responseJson = JSONObject(bodyStr)
                     cachedWorkingModel = modelName
                     val actualModelUsed = responseJson.optString("model", modelName)
+                    NovaLogger.log("AI", "OK model=$actualModelUsed")
 
                     val rawContent = responseJson
                         .getJSONArray("choices")

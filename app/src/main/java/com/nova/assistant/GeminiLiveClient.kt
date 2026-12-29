@@ -52,10 +52,12 @@ object GeminiLiveClient {
 
         val url = "$LIVE_WS_BASE?key=$cleanKey"
         val request = Request.Builder().url(url).build()
+        NovaLogger.log("LIVE", "Connecting to $LIVE_MODEL")
         onStatus?.invoke("Live voice connect ho raha hai...")
 
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
+                NovaLogger.log("LIVE", "WebSocket OPEN (${response.code})")
                 sendSetup(ws)
                 initAudioPlayback()
                 startMicStreaming(ws)
@@ -70,13 +72,15 @@ object GeminiLiveClient {
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 val msg = t.message ?: "Connection failed"
+                NovaLogger.log("LIVE", "FAILURE code=${response?.code}: $msg")
                 onStatus?.invoke("⚠ Live error: $msg")
                 stop()
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                NovaLogger.log("LIVE", "CLOSED code=$code reason=$reason")
                 if (isActive.get()) {
-                    onStatus?.invoke("Live voice band hua.")
+                    onStatus?.invoke("Live voice band hua ($code: $reason)")
                     stop()
                 }
             }

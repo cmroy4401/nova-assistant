@@ -525,6 +525,12 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
 
+        val debugLogsBtn = Button(this).apply {
+            text = "📋 Debug Logs Dekhein (Copy)"
+            isAllCaps = false
+            setOnClickListener { showDebugLogsDialog() }
+        }
+
         val clearChatBtn = Button(this).apply {
             text = "🗑 Home / Chat & Memory Clear Karein"
             isAllCaps = false
@@ -547,6 +553,7 @@ class MainActivity : Activity() {
         dialogLayout.addView(eagleKeyBox)
         dialogLayout.addView(voiceStatusText)
         dialogLayout.addView(voiceEnrollBtn)
+        dialogLayout.addView(debugLogsBtn)
         dialogLayout.addView(clearChatBtn)
 
         AlertDialog.Builder(this)
@@ -566,6 +573,36 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Settings Saved!", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showDebugLogsDialog() {
+        val logText = NovaLogger.getAll()
+        val scroll = ScrollView(this).apply {
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val tv = TextView(this).apply {
+            text = logText
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextIsSelectable(true)
+        }
+        scroll.addView(tv)
+
+        AlertDialog.Builder(this)
+            .setTitle("📋 Nova Debug Logs")
+            .setView(scroll)
+            .setPositiveButton("Copy") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("NovaLogs", logText))
+                Toast.makeText(this, "Logs copied!", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Clear") { _, _ ->
+                NovaLogger.clear()
+                Toast.makeText(this, "Logs cleared!", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
             .show()
     }
 
