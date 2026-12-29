@@ -25,10 +25,29 @@ class MainActivity : Activity() {
     private lateinit var chatContainer: LinearLayout
     private lateinit var scrollView: ScrollView
     private lateinit var messageInput: EditText
+    private lateinit var subtitleText: TextView
     private val prefs by lazy { getSharedPreferences("nova_prefs", Context.MODE_PRIVATE) }
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
+    }
+
+    private fun updateProviderBadge() {
+        val key = NovaBrain.apiKey.trim()
+        when {
+            key.startsWith("gsk_") -> {
+                subtitleText.text = "⚡ Groq Active"
+                subtitleText.setTextColor(Color.parseColor("#22D3EE"))
+            }
+            key.isNotEmpty() -> {
+                subtitleText.text = "● FreeAI Active"
+                subtitleText.setTextColor(Color.parseColor("#F5C542"))
+            }
+            else -> {
+                subtitleText.text = "⚠ API Key set karein"
+                subtitleText.setTextColor(Color.parseColor("#FB923C"))
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,11 +97,11 @@ class MainActivity : Activity() {
             setTextColor(Color.parseColor("#F8FAFC"))
         }
 
-        val subtitleText = TextView(this).apply {
-            text = "Tum bolo. Phone chalega."
+        subtitleText = TextView(this).apply {
             textSize = 11f
-            setTextColor(Color.parseColor("#22D3EE"))
+            typeface = Typeface.DEFAULT_BOLD
         }
+        updateProviderBadge()
 
         titleCol.addView(titleText)
         titleCol.addView(subtitleText)
@@ -340,6 +359,7 @@ class MainActivity : Activity() {
                 val newKey = keyBox.text.toString().trim()
                 prefs.edit().putString("freeai_key", newKey).apply()
                 NovaBrain.apiKey = newKey
+                updateProviderBadge()
                 Toast.makeText(this, "API Key Securely Saved!", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)

@@ -73,7 +73,7 @@ class FloatingOrbService : Service() {
 
     private fun scheduleReplyAutoHide() {
         handler.removeCallbacks(autoHideReplyRunnable)
-        handler.postDelayed(autoHideReplyRunnable, 7000L)
+        handler.postDelayed(autoHideReplyRunnable, 5000L)
     }
 
     override fun onCreate() {
@@ -289,8 +289,12 @@ class FloatingOrbService : Service() {
         }
 
         if (currentReplyText.isNotEmpty() && !isListeningNow && !activeTask) {
+            val wasHidden = replyCard.visibility != View.VISIBLE
             replyTextView.text = currentReplyText
             replyCard.visibility = View.VISIBLE
+            if (wasHidden) {
+                scheduleReplyAutoHide()
+            }
         } else if (isListeningNow || activeTask) {
             replyCard.visibility = View.GONE
         }

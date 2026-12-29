@@ -76,12 +76,16 @@ object NovaBrain {
 
         val isGroq = cleanKey.startsWith("gsk_")
         val apiUrl = if (isGroq) GROQ_API_URL else FREEAI_API_URL
-        val modelsList = if (isGroq) groqModelsList else freeAiModelsList
+        val modelsToTry = if (isGroq) {
+            fetchActiveGroqModels(cleanKey).ifEmpty { groqModelsList }
+        } else {
+            freeAiModelsList
+        }
 
         val userMessage = "User Goal: $userGoal\nCurrent Screen UI Elements:\n$screenElements"
         var lastErrorMsg = "Unknown error"
 
-        for (modelName in modelsList) {
+        for (modelName in modelsToTry) {
             val jsonBody = JSONObject().apply {
                 put("model", modelName)
                 put("messages", JSONArray().apply {
@@ -102,7 +106,11 @@ object NovaBrain {
                 client.newCall(request).execute().use { response ->
                     val bodyStr = response.body?.string() ?: "{}"
                     if (!response.isSuccessful) {
-                        lastErrorMsg = "Error ${response.code} ($modelName)"
+                        val errDetail = try {
+                            JSONObject(bodyStr).optJSONObject("error")?.optString("message", "")
+                        } catch (_: Exception) { "" } ?: ""
+                        lastErrorMsg = "Error ${response.code} ($modelName)" +
+                            if (errDetail.isNotBlank()) ": ${errDetail.take(80)}" else ""
                         return@use
                     }
 
@@ -145,5 +153,53 @@ object NovaBrain {
         return@withContext JSONObject()
             .put("action", "ERROR")
             .put("reply", lastErrorMsg)
+    }
+
+    private var cachedGroqModels: List<String> = emptyList()
+
+    private fun fetchActiveGroqModels(cleanKey: String): List<String> {
+        if (cachedGroqModels.isNotEmpty()) return cachedGroqModels
+        return try {
+            val request = Request.Builder()
+                .url("https://api.groq.com/openai/v1/models")
+                .addHeader("Authorization", "Bearer $cleanKey")
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return emptyList()
+                val body = response.body?.string() ?: return emptyList()
+                val data = JSONObject(body).optJSONArray("data") ?: return emptyList()
+                val found = mutableListOf<String>()
+                for (i in 0 until data.length()) {
+                    val id = data.optJSONObject(i)?.optString("id", "") ?: ""
+                    val lower = id.lowercase()
+                    if (id.isNotBlank() &&
+                        !lower.contains("whisper") &&
+                        !lower.contains("tts") &&
+                        !lower.contains("guard") &&
+                        !lower.contains("playai") &&
+                        !lower.contains("orpheus")
+                    ) {
+                        found.add(id)
+                    }
+                }
+                // Prefer llama / qwen / gpt-oss chat models first
+                val sorted = found.sortedBy { id ->
+                    val l = id.lowercase()
+                    when {
+                        l.contains("llama-3.3") -> 0
+                        l.contains("llama-3.1") -> 1
+                        l.contains("qwen") -> 2
+                        l.contains("gpt-oss") -> 3
+                        l.contains("llama") -> 4
+                        else -> 5
+                    }
+                }.take(4)
+                cachedGroqModels = sorted
+                sorted
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 }
