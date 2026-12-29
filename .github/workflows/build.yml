@@ -32,11 +32,26 @@ jobs:
           gradle-version: '8.9'
 
       - name: Release APK banana aur Sign karna
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           gradle assembleRelease --stacktrace
-          keytool -genkey -v -keystore nova.keystore -alias nova -keyalg RSA -keysize 2048 -validity 10000 -storepass nova1234 -keypass nova1234 -dname "CN=Nova, OU=App, O=Nova, L=India, S=OD, C=IN"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > nova.keystore
+            KS_PASS="$KEYSTORE_PASSWORD"
+            K_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            ALIAS="${KEY_ALIAS:-nova}"
+          else
+            keytool -genkey -v -keystore nova.keystore -alias nova -keyalg RSA -keysize 2048 -validity 10000 -storepass nova1234 -keypass nova1234 -dname "CN=Nova, OU=App, O=Nova, L=India, S=OD, C=IN"
+            KS_PASS="nova1234"
+            K_PASS="nova1234"
+            ALIAS="nova"
+          fi
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" 2>/dev/null | head -n 1)
-          "$APKSIGNER" sign --ks nova.keystore --ks-pass pass:nova1234 --key-pass pass:nova1234 --out app/build/outputs/apk/release/nova-signed.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$APKSIGNER" sign --ks nova.keystore --ks-key-alias "$ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$K_PASS" --out app/build/outputs/apk/release/nova-signed.apk app/build/outputs/apk/release/app-release-unsigned.apk
 
       - name: Signed APK upload karna
         uses: actions/upload-artifact@v4
