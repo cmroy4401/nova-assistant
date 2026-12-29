@@ -22,7 +22,8 @@
         android:label="Nova"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+
         android:supportsRtl="true">
 
         <activity
