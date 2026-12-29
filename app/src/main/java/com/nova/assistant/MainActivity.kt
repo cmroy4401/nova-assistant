@@ -30,21 +30,41 @@ class MainActivity : Activity() {
     private lateinit var scrollView: ScrollView
     private lateinit var messageInput: EditText
     private lateinit var subtitleText: TextView
+    private lateinit var groqPill: TextView
+    private lateinit var micPill: TextView
+    private lateinit var accessPill: TextView
     private val prefs by lazy { getSharedPreferences("nova_prefs", Context.MODE_PRIVATE) }
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
     }
 
-    private fun updateProviderBadge() {
-        val key = NovaBrain.apiKey.trim()
-        if (key.isNotEmpty()) {
-            subtitleText.text = "⚡ Groq Active"
+    private fun styleStatusPill(view: TextView, label: String, active: Boolean, activeHex: String) {
+        view.text = (if (active) "● " else "○ ") + label
+        view.setTextColor(Color.parseColor(if (active) activeHex else "#94A3B8"))
+        view.background = GradientDrawable().apply {
+            setColor(Color.parseColor(if (active) "#111A2E" else "#0F1322"))
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), Color.parseColor(if (active) activeHex else "#1E2642"))
+        }
+    }
+
+    private fun updateLiveStatus() {
+        val hasKey = NovaBrain.apiKey.trim().isNotEmpty()
+        val micOn = NovaForegroundService.isRunning
+        val accessOn = NovaAccessibilityService.instance != null
+
+        if (hasKey) {
+            subtitleText.text = "⚡ Groq Ready"
             subtitleText.setTextColor(Color.parseColor("#22D3EE"))
         } else {
             subtitleText.text = "⚠ Groq Key set karein"
             subtitleText.setTextColor(Color.parseColor("#FB923C"))
         }
+
+        styleStatusPill(groqPill, "Groq", hasKey, "#22D3EE")
+        styleStatusPill(micPill, if (micOn) "Mic On" else "Mic Off", micOn, "#34D399")
+        styleStatusPill(accessPill, if (accessOn) "Access On" else "Access Off", accessOn, "#34D399")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,15 +74,30 @@ class MainActivity : Activity() {
 
         val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#090B14"))
-            setPadding(dp(16), dp(18), dp(16), dp(14))
+            setBackgroundColor(Color.parseColor("#060810"))
+            setPadding(dp(14), dp(14), dp(14), dp(12))
         }
 
-        // 1. Sleek Header (N. Monogram + Nova Title + Settings + Start Button)
-        val header = LinearLayout(this).apply {
+        // 1. Layered Header Card
+        val headerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0F1322"))
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.parseColor("#1E2642"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 0, 0, dp(8))
+            }
+        }
+
+        val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(14))
         }
 
         val logoBadge = TextView(this).apply {
@@ -98,7 +133,6 @@ class MainActivity : Activity() {
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
         }
-        updateProviderBadge()
 
         titleCol.addView(titleText)
         titleCol.addView(subtitleText)
@@ -110,8 +144,8 @@ class MainActivity : Activity() {
             setTextColor(Color.parseColor("#CBD5E1"))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#14192D"))
-                setStroke(dp(1), Color.parseColor("#262E4D"))
+                setColor(Color.parseColor("#161B30"))
+                setStroke(dp(1), Color.parseColor("#2A3356"))
             }
             val size = dp(38)
             layoutParams = LinearLayout.LayoutParams(size, size).apply {
@@ -140,23 +174,46 @@ class MainActivity : Activity() {
             setOnClickListener { checkPermissionsAndStartNova() }
         }
 
-        header.addView(logoBadge)
-        header.addView(titleCol)
-        header.addView(settingsBtn)
-        header.addView(startBtn)
-        rootLayout.addView(header)
+        headerRow.addView(logoBadge)
+        headerRow.addView(titleCol)
+        headerRow.addView(settingsBtn)
+        headerRow.addView(startBtn)
 
-        // Subtle divider line
-        val divider = View(this).apply {
-            setBackgroundColor(Color.parseColor("#1E243B"))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(1)
-            ).apply {
-                setMargins(0, 0, 0, dp(8))
+        // Live 3-pill Status Strip
+        val statusStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+            setPadding(0, dp(10), 0, 0)
+        }
+
+        fun makePill(onClick: () -> Unit): TextView {
+            return TextView(this).apply {
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(0, 0, dp(8), 0)
+                }
+                setOnClickListener { onClick() }
             }
         }
-        rootLayout.addView(divider)
+
+        groqPill = makePill { showSettingsDialog() }
+        micPill = makePill { checkPermissionsAndStartNova() }
+        accessPill = makePill { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+
+        statusStrip.addView(groqPill)
+        statusStrip.addView(micPill)
+        statusStrip.addView(accessPill)
+
+        headerCard.addView(headerRow)
+        headerCard.addView(statusStrip)
+        rootLayout.addView(headerCard)
+
+        updateLiveStatus()
 
         // 2. Scrollable Chat Area
         scrollView = ScrollView(this).apply {
@@ -181,6 +238,14 @@ class MainActivity : Activity() {
             runOnUiThread {
                 appendAndSaveMessage("You", userText)
                 appendAndSaveMessage("Nova", novaReply)
+                updateLiveStatus()
+            }
+        }
+
+        NovaForegroundService.onServiceStatus = { statusMsg ->
+            runOnUiThread {
+                appendAndSaveMessage("Nova", statusMsg)
+                updateLiveStatus()
             }
         }
 
@@ -188,11 +253,11 @@ class MainActivity : Activity() {
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(6), dp(6), dp(6))
+            setPadding(dp(16), dp(6), dp(6), dp(6))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#14192D"))
+                setColor(Color.parseColor("#0F1322"))
                 cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.parseColor("#262E4D"))
+                setStroke(dp(1), Color.parseColor("#263052"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -208,7 +273,7 @@ class MainActivity : Activity() {
             setTextColor(Color.parseColor("#F8FAFC"))
             setHintTextColor(Color.parseColor("#64748B"))
             background = null
-            setPadding(dp(4), dp(8), dp(8), dp(8))
+            setPadding(dp(2), dp(8), dp(8), dp(8))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -247,15 +312,15 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(18))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#111526"))
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), Color.parseColor("#262E4D"))
+                setColor(Color.parseColor("#0F1322"))
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.parseColor("#1E2642"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(0, dp(10), 0, dp(12))
+                setMargins(0, dp(8), 0, dp(12))
             }
         }
 
@@ -276,7 +341,7 @@ class MainActivity : Activity() {
         }
 
         val desc = TextView(this).apply {
-            text = "Ek command dein — Nova apps kholega, tap karega, scroll karega aur poora kaam khatam karke batayega. Pehle ⚙ se API Key aur Accessibility on karein."
+            text = "Upar status pills real-time dikhate hain ki Groq, Mic aur Accessibility active hain ya nahi. Kisi bhi pill par tap karke setup karein."
             textSize = 13f
             setTextColor(Color.parseColor("#94A3B8"))
             setLineSpacing(dp(2).toFloat(), 1f)
@@ -294,9 +359,9 @@ class MainActivity : Activity() {
                 setTextColor(Color.parseColor("#E2E8F0"))
                 setPadding(dp(12), dp(7), dp(12), dp(7))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#1B213B"))
+                    setColor(Color.parseColor("#161B30"))
                     cornerRadius = dp(16).toFloat()
-                    setStroke(dp(1), Color.parseColor("#334155"))
+                    setStroke(dp(1), Color.parseColor("#2A3356"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -319,7 +384,6 @@ class MainActivity : Activity() {
         chatContainer.addView(card)
     }
 
-    // Settings Dialog for API Key & Accessibility
     private fun showSettingsDialog() {
         val dialogLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -345,9 +409,21 @@ class MainActivity : Activity() {
             }
         }
 
+        val clearChatBtn = Button(this).apply {
+            text = "🗑 Chat History Clear Karein"
+            isAllCaps = false
+            setOnClickListener {
+                prefs.edit().remove("chat_history_json").apply()
+                chatContainer.removeAllViews()
+                showWelcomeCard()
+                Toast.makeText(this@MainActivity, "Chat cleared!", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         dialogLayout.addView(label)
         dialogLayout.addView(keyBox)
         dialogLayout.addView(accessButton)
+        dialogLayout.addView(clearChatBtn)
 
         AlertDialog.Builder(this)
             .setTitle("Nova Settings")
@@ -356,8 +432,8 @@ class MainActivity : Activity() {
                 val newKey = keyBox.text.toString().trim()
                 prefs.edit().putString("freeai_key", newKey).apply()
                 NovaBrain.apiKey = newKey
-                updateProviderBadge()
-                Toast.makeText(this, "API Key Securely Saved!", Toast.LENGTH_SHORT).show()
+                updateLiveStatus()
+                Toast.makeText(this, "Groq API Key Saved!", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -370,10 +446,12 @@ class MainActivity : Activity() {
             service.executeUserGoal(command) { reply ->
                 runOnUiThread {
                     appendAndSaveMessage("Nova", reply)
+                    updateLiveStatus()
                 }
             }
         } else {
-            appendAndSaveMessage("Nova", "⚠️ Pehle upar '⚙' dabakar Accessibility Permission on karein.")
+            appendAndSaveMessage("Nova", "⚠️ Pehle upar 'Access Off' pill ya '⚙' se Accessibility Permission ON karein.")
+            updateLiveStatus()
         }
     }
 
@@ -409,31 +487,52 @@ class MainActivity : Activity() {
 
     private fun addBubbleToUI(sender: String, text: String) {
         val isUser = sender == "You"
-        val bubble = TextView(this).apply {
-            this.text = if (isUser) text else text
-            textSize = 14f
-            setTextColor(Color.parseColor(if (isUser) "#FFFFFF" else "#E2E8F0"))
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            maxWidth = (resources.displayMetrics.widthPixels * 0.80f).toInt()
-            background = GradientDrawable().apply {
-                if (isUser) {
-                    setColor(Color.parseColor("#4F46E5"))
-                    cornerRadius = dp(18).toFloat()
-                } else {
-                    setColor(Color.parseColor("#14192D"))
-                    cornerRadius = dp(18).toFloat()
-                    setStroke(dp(1), Color.parseColor("#262E4D"))
-                }
-            }
+
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                gravity = if (isUser) Gravity.END else Gravity.START
                 setMargins(0, dp(4), 0, dp(4))
             }
+            gravity = if (isUser) Gravity.END else Gravity.START
         }
-        chatContainer.addView(bubble)
+
+        val senderLabel = TextView(this).apply {
+            this.text = if (isUser) "You" else "Nova"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(if (isUser) "#818CF8" else "#22D3EE"))
+            setPadding(dp(8), 0, dp(8), dp(2))
+        }
+
+        val bubble = TextView(this).apply {
+            this.text = text
+            textSize = 14f
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(Color.parseColor(if (isUser) "#FFFFFF" else "#E2E8F0"))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
+            background = if (isUser) {
+                GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(Color.parseColor("#4F46E5"), Color.parseColor("#3B82F6"))
+                ).apply {
+                    cornerRadius = dp(18).toFloat()
+                }
+            } else {
+                GradientDrawable().apply {
+                    setColor(Color.parseColor("#0F1322"))
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), Color.parseColor("#1E2642"))
+                }
+            }
+        }
+
+        wrapper.addView(senderLabel)
+        wrapper.addView(bubble)
+        chatContainer.addView(wrapper)
         scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -456,6 +555,12 @@ class MainActivity : Activity() {
             return
         }
 
+        if (NovaBrain.apiKey.trim().isEmpty()) {
+            appendAndSaveMessage("Nova", "⚠️ Pehle upar 'Groq' pill ya '⚙' me apni Groq API Key save karein.")
+            updateLiveStatus()
+            return
+        }
+
         val voiceIntent = Intent(this, NovaForegroundService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(voiceIntent)
@@ -463,16 +568,14 @@ class MainActivity : Activity() {
             startService(voiceIntent)
         }
         startService(Intent(this, FloatingOrbService::class.java))
-        appendAndSaveMessage(
-            "Nova",
-            "Online hoon! ⚡ Groq connected hai aur main ab sun raha hoon — jab tak aap 'Stop Nova' na bolein, bina jhijhak baat kijiye ya koi bhi kaam batayein."
-        )
-        Toast.makeText(this, "Nova active hai — 'Hey Nova' bolein!", Toast.LENGTH_SHORT).show()
+        updateLiveStatus()
+        Toast.makeText(this, "Starting Nova...", Toast.LENGTH_SHORT).show()
     }
 
     override fun onResume() {
         super.onResume()
         isInForeground = true
+        updateLiveStatus()
     }
 
     override fun onPause() {

@@ -24,7 +24,9 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
         const val CHANNEL_ID = "nova_voice_channel"
         const val ACTION_STOP = "com.nova.assistant.STOP_NOVA"
         var isRunning = false
+        var isMicActuallyListening = false
         var onVoiceCommandReceived: ((String, String) -> Unit)? = null
+        var onServiceStatus: ((String) -> Unit)? = null
         private var instance: NovaForegroundService? = null
 
         fun triggerListenNow() {
@@ -35,6 +37,7 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var isAwakeForCommand = false
+    private var hasAnnouncedOnline = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun forceListenNow() {
@@ -112,23 +115,34 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun initSpeechRecognizer() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            onServiceStatus?.invoke("⚠️ Is phone me Speech Recognition available nahi hai.")
+            return
+        }
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
         speechRecognizer?.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
+                isMicActuallyListening = true
+                if (!hasAnnouncedOnline) {
+                    hasAnnouncedOnline = true
+                    onServiceStatus?.invoke("Online hoon! Mic active hai — 'Hey Nova' bolein ya orb tap karein.")
+                }
                 if (isAwakeForCommand) {
                     FloatingOrbService.isListeningNow = true
+                    FloatingOrbService.notifyStateChanged()
                 }
             }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
+                isMicActuallyListening = false
                 FloatingOrbService.isListeningNow = false
                 FloatingOrbService.notifyStateChanged()
             }
 
             override fun onError(error: Int) {
+                isMicActuallyListening = false
                 FloatingOrbService.isListeningNow = false
                 FloatingOrbService.notifyStateChanged()
                 if (isRunning && !NovaAccessibilityService.isGreyLocked) {
