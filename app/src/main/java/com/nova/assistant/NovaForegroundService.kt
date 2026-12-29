@@ -39,6 +39,23 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
         startForeground(101, buildNotification("Nova sun raha hai — 'Hey Nova' bolein"))
         tts = TextToSpeech(this, this)
         initSpeechRecognizer()
+        NovaAccessibilityService.onStepStatus = { status ->
+            speak(status)
+        }
+        NovaAccessibilityService.onGreyLockChanged = { locked ->
+            mainHandler.post {
+                if (locked) {
+                    isAwakeForCommand = false
+                    FloatingOrbService.isListeningNow = false
+                    FloatingOrbService.updateBubble("")
+                    try {
+                        speechRecognizer?.cancel()
+                    } catch (_: Exception) {}
+                } else if (isRunning) {
+                    scheduleRestartListening(800)
+                }
+            }
+        }
         scheduleRestartListening(500)
     }
 
@@ -145,15 +162,19 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     private fun processCommand(command: String) {
         val service = NovaAccessibilityService.instance
         if (service != null) {
+            speak("Theek hai")
+            FloatingOrbService.updateBubble(command)
             service.executeUserGoal(command) { reply ->
-                FloatingOrbService.currentBubbleText = ""
                 speak(reply)
                 onVoiceCommandReceived?.invoke(command, reply)
                 scheduleRestartListening(1000)
             }
         } else {
-            FloatingOrbService.currentBubbleText = ""
+            isAwakeForCommand = false
+            FloatingOrbService.isListeningNow = false
+            FloatingOrbService.updateBubble("")
             speak("Pehle Nova ki Accessibility permission on karein.")
+            scheduleRestartListening(1500)
         }
     }
 
@@ -201,6 +222,8 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         isRunning = false
+        NovaAccessibilityService.onStepStatus = null
+        NovaAccessibilityService.onGreyLockChanged = null
         mainHandler.removeCallbacksAndMessages(null)
         speechRecognizer?.destroy()
         tts?.shutdown()

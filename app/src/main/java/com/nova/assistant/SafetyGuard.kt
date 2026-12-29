@@ -13,9 +13,9 @@ object SafetyGuard {
         "axis", "kotak", "cred", "gpay", "wallet", "netbanking", "razorpay", "mobikwik"
     )
 
-    // Ad band karne wale common button texts
+    // Ad band karne wale explicit button texts (taaki normal app dialogs band na hon)
     val adCloseKeywords = listOf(
-        "skip ad", "skip", "close", "close ad", "no thanks", "dismiss", "✕", "✖", "×"
+        "skip ad", "skip video", "close ad", "close video"
     )
 
     fun isBankingOrSensitiveScreen(packageName: String, screenText: String): Boolean {

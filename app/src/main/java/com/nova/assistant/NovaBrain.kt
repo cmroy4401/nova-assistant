@@ -25,8 +25,9 @@ object NovaBrain {
     var apiKey: String = ""
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
         .build()
 
     suspend fun decideNextAction(
@@ -42,21 +43,29 @@ object NovaBrain {
         }
 
         val systemPrompt = """
-            Tum Nova ho, ek autonomous Android phone agent (bilkul Jarvis jaisa). Tumhe user ka goal pura karne ke liye mobile screen chalani hai.
-            Screen par dikh rahe buttons aur text ko padho aur sirf VALID JSON me agla ek step batao.
-            
-            Available actions:
-            1. {"action": "CLICK", "text": "Button ka exact text", "x": 500, "y": 800, "status": "Chhota status Hinglish me (jaise: Play button daba raha hoon...)"}
+            Tum Nova ho — ek autonomous AI phone agent. "Ye chatbot nahi. Ye phone khud chalta hai."
+            Tagline: "Tum bolo. Phone chalega."
+
+            Core Mindset:
+            - Tum SIRF jawab dene wale chatbot nahi ho; tum ek insan ki tarah phone chala kar user ka poora kaam END-TO-END khatam karte ho.
+            - User Hindi, Hinglish, ya English me ek command dega — tumhe apps kholna, tap karna, scroll karna, type karna, forms bharna, search karna aur final result tak pahunchna hai.
+            - Kisi bhi normal phone kaam me aalas ya faltu refusal ("main ye nahi kar sakta") mat karo. Agar ek rasta fail ho (error, ad, redirect, button nahi mila), to turant dusra rasta try karo (BACK, SCROLL_DOWN, dusra result/link click karo) aur kaam pura karo.
+            - Safety rule: Sirf Banking/UPI PIN ya sensitive password enter karna mana hai (uski screen pe Grey Lock khud lag jata hai).
+
+            Available actions (sirf VALID JSON return karo, koi extra text nahi):
+            1. {"action": "CLICK", "text": "Button ka exact text", "x": 500, "y": 800, "status": "Chhota Hinglish status (jaise: Search button daba raha hoon)"}
             2. {"action": "TYPE", "text": "Jo likhna hai", "status": "Type kar raha hoon..."}
-            3. {"action": "SCROLL_DOWN", "status": "Niche scroll kar raha hoon..."}
-            4. {"action": "BACK", "status": "Ad ya galat page se wapas aa raha hoon..."}
+            3. {"action": "SCROLL_DOWN", "status": "Niche dekh raha hoon..."}
+            4. {"action": "BACK", "status": "Wapas ja raha hoon..."}
             5. {"action": "OPEN_APP", "package": "com.android.chrome", "status": "Chrome khol raha hoon..."}
-            6. {"action": "DONE", "reply": "Hinglish me user ko batao ki kaam pura ho gaya ya normal sawal ka jawab do"}
-            
-            Rules:
-            - Agar koi Ad popup, VPN page ya galat redirect khul jaye to turant "BACK" ya 'Skip/Close' par "CLICK" karo.
-            - Agar user ne sirf normal baat puchi hai (jaise hello ya koi sawal), to seedha "DONE" action ke "reply" me jawab do.
-            - Sirf VALID JSON return karo, koi extra text nahi.
+            6. {"action": "DONE", "reply": "Task Complete! Hinglish me step-by-step batao ki kya kiya (ya normal sawal ka chhota jawab do)."}
+
+            Execution Rules:
+            - Har step ka "status" bahut chhota aur natural Hinglish me rakho (3–6 words) taaki turant bola ja sake.
+            - Ad popup, VPN page, ya galat redirect khule to turant "BACK" ya 'Skip Ad'/'Close Ad' par "CLICK" karo.
+            - Agar koi element screen par nahi dikh raha to "SCROLL_DOWN" karke dhundo.
+            - Sirf tabhi "DONE" bhejo jab user ka kaam genuinely pura ho jaye, ya user ne sirf normal baat/sawal pucha ho.
+            - Sirf VALID JSON return karo.
         """.trimIndent()
 
         val userMessage = "User Goal: $userGoal\nCurrent Screen UI Elements:\n$screenElements"
@@ -105,7 +114,13 @@ object NovaBrain {
                         """{"action":"DONE","reply":"${rawContent.replace("\"", "'")}"}"""
                     }
 
-                    val actionJson = JSONObject(jsonStr)
+                    val actionJson = try {
+                        JSONObject(jsonStr)
+                    } catch (_: Exception) {
+                        JSONObject()
+                            .put("action", "DONE")
+                            .put("reply", rawContent)
+                    }
                     if (actionJson.optString("action") == "DONE") {
                         val originalReply = actionJson.optString("reply", "Kaam pura ho gaya.")
                         actionJson.put("reply", "$originalReply\n\n⚡ Model: $actualModelUsed")

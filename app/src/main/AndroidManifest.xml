@@ -50,7 +50,11 @@
         <service
             android:name=".NovaForegroundService"
             android:foregroundServiceType="microphone|specialUse"
-            android:exported="false" />
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Continuous voice wake-word assistant listening" />
+        </service>
 
         <service
             android:name=".FloatingOrbService"

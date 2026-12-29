@@ -18,6 +18,8 @@ class NovaAccessibilityService : AccessibilityService() {
         var isGreyLocked: Boolean = false
         var isTaskRunning: Boolean = false
         var onStatusUpdate: ((String) -> Unit)? = null
+        var onStepStatus: ((String) -> Unit)? = null
+        var onGreyLockChanged: ((Boolean) -> Unit)? = null
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -37,12 +39,16 @@ class NovaAccessibilityService : AccessibilityService() {
             if (!isGreyLocked) {
                 isGreyLocked = true
                 isTaskRunning = false
+                onGreyLockChanged?.invoke(true)
                 onStatusUpdate?.invoke("🔒 Banking/UPI detected: Nova Grey Locked")
+                FloatingOrbService.notifyStateChanged()
             }
             return
-        } else if (isGreyLocked && pkgName != packageName) {
+        } else if (isGreyLocked && pkgName != packageName && pkgName != "com.android.systemui") {
             isGreyLocked = false
+            onGreyLockChanged?.invoke(false)
             onStatusUpdate?.invoke("👑 Nova Active")
+            FloatingOrbService.notifyStateChanged()
         }
 
         // Rule 4: Koi bhi Game khulne ke baad andar control band
@@ -75,17 +81,28 @@ class NovaAccessibilityService : AccessibilityService() {
         }
 
         isTaskRunning = true
+        FloatingOrbService.notifyStateChanged()
         serviceScope.launch {
             var stepCount = 0
             val maxSteps = 12
+            var lastSpokenStatus = ""
 
-            while (isTaskRunning && stepCount < maxSteps) {
+            while (isTaskRunning && !isGreyLocked && stepCount < maxSteps) {
                 stepCount++
                 val root = rootInActiveWindow
                 val screenData = if (root != null) extractScreenElementsWithBounds(root) else "Empty screen"
 
                 val decision: JSONObject = NovaBrain.decideNextAction(userGoal, screenData)
                 val action = decision.optString("action", "DONE")
+                val stepStatus = decision.optString("status", "").trim()
+
+                if (stepStatus.isNotEmpty() && action != "DONE" && action != "ERROR") {
+                    FloatingOrbService.updateBubble(stepStatus)
+                    if (stepStatus != lastSpokenStatus) {
+                        lastSpokenStatus = stepStatus
+                        onStepStatus?.invoke(stepStatus)
+                    }
+                }
 
                 when (action) {
                     "CLICK" -> {
@@ -97,24 +114,25 @@ class NovaAccessibilityService : AccessibilityService() {
                         } else if (x > 0 && y > 0) {
                             performTap(x.toFloat(), y.toFloat())
                         }
-                        delay(2000)
+                        delay(800)
                     }
                     "TYPE" -> {
                         val textToType = decision.optString("text", "")
                         if (root != null) {
                             typeIntoFocusedOrFirstInput(root, textToType)
                         }
-                        delay(1500)
+                        delay(600)
                     }
-                                        "SCROLL_DOWN" -> {
-                        performSwipe(500f, 1500f, 500f, 500f)
-                        delay(1500)
+                    "SCROLL_DOWN" -> {
+                        val dm = resources.displayMetrics
+                        val cx = dm.widthPixels * 0.5f
+                        performSwipe(cx, dm.heightPixels * 0.75f, cx, dm.heightPixels * 0.25f)
+                        delay(700)
                     }
                     "BACK" -> {
                         performGlobalAction(GLOBAL_ACTION_BACK)
-                        delay(1500)
+                        delay(700)
                     }
-
                     "OPEN_APP" -> {
                         val pkg = decision.optString("package", "")
                         val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
@@ -122,11 +140,12 @@ class NovaAccessibilityService : AccessibilityService() {
                             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             startActivity(launchIntent)
                         }
-                        delay(2500)
+                        delay(1400)
                     }
                     "DONE", "ERROR" -> {
                         isTaskRunning = false
                         val reply = decision.optString("reply", "Kaam pura ho gaya hai.")
+                        FloatingOrbService.showReplyCard(reply)
                         onFinished(reply)
                         return@launch
                     }
@@ -134,7 +153,13 @@ class NovaAccessibilityService : AccessibilityService() {
             }
 
             isTaskRunning = false
-            onFinished("Task steps complete ho gaye hain.")
+            val finalMsg = if (isGreyLocked) {
+                "🔒 Banking screen par Nova lock ho gaya."
+            } else {
+                "Task steps complete ho gaye hain."
+            }
+            FloatingOrbService.showReplyCard(finalMsg)
+            onFinished(finalMsg)
         }
     }
 

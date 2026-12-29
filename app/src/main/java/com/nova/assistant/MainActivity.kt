@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
@@ -16,6 +17,8 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
 
@@ -24,6 +27,10 @@ class MainActivity : Activity() {
     private lateinit var messageInput: EditText
     private val prefs by lazy { getSharedPreferences("nova_prefs", Context.MODE_PRIVATE) }
 
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -31,48 +38,113 @@ class MainActivity : Activity() {
 
         val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0D1030"))
-            setPadding(24, 32, 24, 24)
+            setBackgroundColor(Color.parseColor("#090B14"))
+            setPadding(dp(16), dp(18), dp(16), dp(14))
         }
 
-        // 1. Clean Top Header (Sirf Nova Title, Settings Gear Icon, aur Start Button)
+        // 1. Sleek Header (N. Monogram + Nova Title + Settings + Start Button)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(8, 8, 8, 20)
+            setPadding(dp(4), dp(4), dp(4), dp(14))
         }
 
-        val titleText = TextView(this).apply {
-            text = "👑 Nova"
-            textSize = 24f
-            setTextColor(Color.parseColor("#F5C542"))
+        val logoBadge = TextView(this).apply {
+            text = "N."
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#F8FAFC"))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#14192D"))
+                setStroke(dp(2), Color.parseColor("#6366F1"))
+            }
+            val size = dp(42)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                setMargins(0, 0, dp(12), 0)
+            }
+        }
+
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
+        val titleText = TextView(this).apply {
+            text = "Nova"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F8FAFC"))
+        }
+
+        val subtitleText = TextView(this).apply {
+            text = "Tum bolo. Phone chalega."
+            textSize = 11f
+            setTextColor(Color.parseColor("#22D3EE"))
+        }
+
+        titleCol.addView(titleText)
+        titleCol.addView(subtitleText)
+
         val settingsBtn = TextView(this).apply {
-            text = "⚙️"
-            textSize = 22f
-            setPadding(20, 10, 24, 10)
+            text = "⚙"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#CBD5E1"))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#14192D"))
+                setStroke(dp(1), Color.parseColor("#262E4D"))
+            }
+            val size = dp(38)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                setMargins(0, 0, dp(8), 0)
+            }
             setOnClickListener { showSettingsDialog() }
         }
 
         val startBtn = Button(this).apply {
-            text = "▶ Start Nova"
-            setTextColor(Color.parseColor("#0D1030"))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F5C542"))
-                cornerRadius = 24f
+            text = "▶ Start"
+            textSize = 13f
+            isAllCaps = false
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#FFFFFF"))
+            setPadding(dp(16), 0, dp(16), 0)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#22D3EE"))
+            ).apply {
+                cornerRadius = dp(20).toFloat()
             }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(38)
+            )
             setOnClickListener { checkPermissionsAndStartNova() }
         }
 
-        header.addView(titleText)
+        header.addView(logoBadge)
+        header.addView(titleCol)
         header.addView(settingsBtn)
         header.addView(startBtn)
         rootLayout.addView(header)
 
-        // 2. Single Persistent Scrollable Chat Area
+        // Subtle divider line
+        val divider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#1E243B"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(1)
+            ).apply {
+                setMargins(0, 0, 0, dp(8))
+            }
+        }
+        rootLayout.addView(divider)
+
+        // 2. Scrollable Chat Area
         scrollView = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
@@ -82,7 +154,7 @@ class MainActivity : Activity() {
 
         chatContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(8, 8, 8, 8)
+            setPadding(dp(2), dp(6), dp(2), dp(8))
         }
         scrollView.addView(chatContainer)
         rootLayout.addView(scrollView)
@@ -96,38 +168,47 @@ class MainActivity : Activity() {
             }
         }
 
-        // 3. Bottom Input Box + Paper Plane Send Arrow
+        // 3. Elevated Pill Input Bar
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(8, 12, 8, 8)
+            setPadding(dp(14), dp(6), dp(6), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#14192D"))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.parseColor("#262E4D"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, dp(8), 0, 0)
+            }
         }
 
         messageInput = EditText(this).apply {
-            hint = "Boliye ya type karein (optional)..."
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1A1F4D"))
-                cornerRadius = 40f
-            }
-            setPadding(32, 24, 32, 24)
+            hint = "Boliye ya task likhein..."
+            textSize = 14f
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setHintTextColor(Color.parseColor("#64748B"))
+            background = null
+            setPadding(dp(4), dp(8), dp(8), dp(8))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val sendBtn = TextView(this).apply {
             text = "➤"
-            textSize = 24f
+            textSize = 18f
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#0D1030"))
-            background = GradientDrawable().apply {
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#22D3EE"))
+            ).apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#F5C542"))
             }
-            val size = 120
-            layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                setMargins(16, 0, 0, 0)
-            }
+            val size = dp(42)
+            layoutParams = LinearLayout.LayoutParams(size, size)
             setOnClickListener {
                 val cmd = messageInput.text.toString().trim()
                 if (cmd.isNotEmpty()) {
@@ -145,16 +226,93 @@ class MainActivity : Activity() {
         setContentView(rootLayout)
     }
 
-    // Hidden Settings Popup for API Key & Accessibility
+    private fun showWelcomeCard() {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#111526"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#262E4D"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, dp(10), 0, dp(12))
+            }
+        }
+
+        val badge = TextView(this).apply {
+            text = "AUTONOMOUS AI AGENT"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#22D3EE"))
+            letterSpacing = 0.08f
+        }
+
+        val heading = TextView(this).apply {
+            text = "Ye chatbot nahi.\nYe phone khud chalta hai."
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setPadding(0, dp(8), 0, dp(8))
+        }
+
+        val desc = TextView(this).apply {
+            text = "Ek command dein — Nova apps kholega, tap karega, scroll karega aur poora kaam khatam karke batayega. Pehle ⚙ se API Key aur Accessibility on karein."
+            textSize = 13f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }
+
+        val chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(14), 0, 0)
+        }
+
+        listOf("YouTube kholo", "Chrome search").forEach { sample ->
+            val chip = TextView(this).apply {
+                text = sample
+                textSize = 12f
+                setTextColor(Color.parseColor("#E2E8F0"))
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#1B213B"))
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.parseColor("#334155"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    setMargins(0, 0, dp(8), 0)
+                }
+                setOnClickListener {
+                    appendAndSaveMessage("You", sample)
+                    runCommand(sample)
+                }
+            }
+            chipRow.addView(chip)
+        }
+
+        card.addView(badge)
+        card.addView(heading)
+        card.addView(desc)
+        card.addView(chipRow)
+        chatContainer.addView(card)
+    }
+
+    // Settings Dialog for API Key & Accessibility
     private fun showSettingsDialog() {
         val dialogLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 32, 48, 16)
+            setPadding(dp(20), dp(14), dp(20), dp(8))
         }
 
         val label = TextView(this).apply {
             text = "FreeAI API Key (Hidden & Secure):"
-            textSize = 14f
+            textSize = 13f
         }
 
         val keyBox = EditText(this).apply {
@@ -165,6 +323,7 @@ class MainActivity : Activity() {
 
         val accessButton = Button(this).apply {
             text = "⚙ Accessibility Permission Kholen"
+            isAllCaps = false
             setOnClickListener {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
@@ -175,7 +334,7 @@ class MainActivity : Activity() {
         dialogLayout.addView(accessButton)
 
         AlertDialog.Builder(this)
-            .setTitle("👑 Nova Settings")
+            .setTitle("Nova Settings")
             .setView(dialogLayout)
             .setPositiveButton("Save") { _, _ ->
                 val newKey = keyBox.text.toString().trim()
@@ -190,54 +349,71 @@ class MainActivity : Activity() {
     private fun runCommand(command: String) {
         val service = NovaAccessibilityService.instance
         if (service != null) {
-            FloatingOrbService.currentBubbleText = command
+            FloatingOrbService.updateBubble(command)
             service.executeUserGoal(command) { reply ->
-                FloatingOrbService.currentBubbleText = ""
                 runOnUiThread {
                     appendAndSaveMessage("Nova", reply)
                 }
             }
         } else {
-            appendAndSaveMessage("Nova", "⚠️ Pehle upar '⚙️' दबाकर Accessibility Permission on karein.")
+            appendAndSaveMessage("Nova", "⚠️ Pehle upar '⚙' dabakar Accessibility Permission on karein.")
         }
     }
 
     private fun appendAndSaveMessage(sender: String, text: String) {
         addBubbleToUI(sender, text)
-        val oldHistory = prefs.getString("chat_history", "") ?: ""
-        val updated = "$oldHistory\n$sender:::$text"
-        prefs.edit().putString("chat_history", updated).apply()
+        val raw = prefs.getString("chat_history_json", "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        arr.put(JSONObject().put("sender", sender).put("text", text))
+        val trimmed = if (arr.length() > 100) {
+            JSONArray().apply {
+                for (i in (arr.length() - 100) until arr.length()) put(arr.get(i))
+            }
+        } else arr
+        prefs.edit().putString("chat_history_json", trimmed.toString()).apply()
     }
 
     private fun loadSavedChat() {
-        val history = prefs.getString("chat_history", "") ?: ""
-        if (history.isBlank()) {
-            addBubbleToUI("Nova", "Namaste! Main Nova hoon. Upar '⚙️' se API Key aur Accessibility set karein, fir '▶ Start Nova' dabayein.")
+        val raw = prefs.getString("chat_history_json", "") ?: ""
+        if (raw.isBlank()) {
+            showWelcomeCard()
             return
         }
-        history.split("\n").filter { it.contains(":::") }.forEach { line ->
-            val parts = line.split(":::", limit = 2)
-            if (parts.size == 2) addBubbleToUI(parts[0], parts[1])
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        if (arr.length() == 0) {
+            showWelcomeCard()
+            return
+        }
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            addBubbleToUI(obj.optString("sender", "Nova"), obj.optString("text", ""))
         }
     }
 
     private fun addBubbleToUI(sender: String, text: String) {
         val isUser = sender == "You"
         val bubble = TextView(this).apply {
-            this.text = if (isUser) text else "👑 $text"
-            textSize = 15f
-            setTextColor(if (isUser) Color.parseColor("#0D1030") else Color.WHITE)
-            setPadding(28, 20, 28, 20)
+            this.text = if (isUser) text else text
+            textSize = 14f
+            setTextColor(Color.parseColor(if (isUser) "#FFFFFF" else "#E2E8F0"))
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            maxWidth = (resources.displayMetrics.widthPixels * 0.80f).toInt()
             background = GradientDrawable().apply {
-                setColor(if (isUser) Color.parseColor("#F5C542") else Color.parseColor("#1E245A"))
-                cornerRadius = 32f
+                if (isUser) {
+                    setColor(Color.parseColor("#4F46E5"))
+                    cornerRadius = dp(18).toFloat()
+                } else {
+                    setColor(Color.parseColor("#14192D"))
+                    cornerRadius = dp(18).toFloat()
+                    setStroke(dp(1), Color.parseColor("#262E4D"))
+                }
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 gravity = if (isUser) Gravity.END else Gravity.START
-                setMargins(0, 8, 0, 8)
+                setMargins(0, dp(4), 0, dp(4))
             }
         }
         chatContainer.addView(bubble)
@@ -270,6 +446,17 @@ class MainActivity : Activity() {
             startService(voiceIntent)
         }
         startService(Intent(this, FloatingOrbService::class.java))
-        Toast.makeText(this, "👑 Nova sun raha hai — 'Hey Nova' bolein!", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Nova active hai — 'Hey Nova' bolein!", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 100 && grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            checkPermissionsAndStartNova()
+        }
     }
 }
