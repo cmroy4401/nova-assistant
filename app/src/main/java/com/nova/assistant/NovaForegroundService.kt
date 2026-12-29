@@ -145,8 +145,19 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
                 isMicActuallyListening = false
                 FloatingOrbService.isListeningNow = false
                 FloatingOrbService.notifyStateChanged()
+                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    onServiceStatus?.invoke("⚠️ Mic permission missing hai.")
+                    return
+                }
+                if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) {
+                    try {
+                        speechRecognizer?.destroy()
+                    } catch (_: Exception) {}
+                    speechRecognizer = null
+                    initSpeechRecognizer()
+                }
                 if (isRunning && !NovaAccessibilityService.isGreyLocked) {
-                    val delay = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 300L else 800L
+                    val delay = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 400L else 1000L
                     scheduleRestartListening(delay)
                 }
             }
