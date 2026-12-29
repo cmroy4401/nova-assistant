@@ -17,6 +17,9 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -80,6 +83,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         NovaBrain.apiKey = prefs.getString("freeai_key", "") ?: ""
+        NovaMemory.init(this)
 
         val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -416,20 +420,54 @@ class MainActivity : Activity() {
             }
         }
 
+        val voiceStatusText = TextView(this).apply {
+            text = "Voice Profile: ${VoiceProfile.getStatusSummary(this@MainActivity)}"
+            textSize = 12f
+            setPadding(0, dp(8), 0, dp(2))
+        }
+
+        val voiceEnrollBtn = Button(this).apply {
+            text = "🎙 Enroll My Voice (3s)"
+            isAllCaps = false
+            setOnClickListener {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(this@MainActivity, "Pehle mic permission dein", Toast.LENGTH_SHORT).show()
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 100)
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                text = "Listening 3s... Boliye!"
+                CoroutineScope(Dispatchers.Main).launch {
+                    val res = VoiceProfile.enrollVoice(this@MainActivity, 3000L)
+                    isEnabled = true
+                    text = "🎙 Enroll My Voice (3s)"
+                    voiceStatusText.text = "Voice Profile: ${VoiceProfile.getStatusSummary(this@MainActivity)}"
+                    Toast.makeText(
+                        this@MainActivity,
+                        res.getOrElse { it.message ?: "Error" },
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+
         val clearChatBtn = Button(this).apply {
-            text = "🗑 Home / Chat Clear Karein"
+            text = "🗑 Home / Chat & Memory Clear Karein"
             isAllCaps = false
             setOnClickListener {
                 prefs.edit().remove("chat_history_json").apply()
+                NovaMemory.clearAll(this@MainActivity)
                 chatContainer.removeAllViews()
                 showDashboardHome()
-                Toast.makeText(this@MainActivity, "Cleared!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Chat & Memory cleared!", Toast.LENGTH_SHORT).show()
             }
         }
 
         dialogLayout.addView(label)
         dialogLayout.addView(keyBox)
         dialogLayout.addView(accessButton)
+        dialogLayout.addView(voiceStatusText)
+        dialogLayout.addView(voiceEnrollBtn)
         dialogLayout.addView(clearChatBtn)
 
         AlertDialog.Builder(this)
@@ -464,6 +502,7 @@ class MainActivity : Activity() {
 
     private fun appendAndSaveMessage(sender: String, text: String) {
         addBubbleToUI(sender, text)
+        NovaMemory.recordTurn(this, sender, text)
         val raw = prefs.getString("chat_history_json", "[]") ?: "[]"
         val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
         arr.put(JSONObject().put("sender", sender).put("text", text))

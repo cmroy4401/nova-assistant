@@ -73,7 +73,9 @@ object NovaBrain {
         val modelsToTry = fetchActiveGroqModels(cleanKey).ifEmpty { groqModelsList }
 
         val historyText = if (stepHistory.isEmpty()) "None" else stepHistory.joinToString("\n")
-        val userMessage = "User Goal: $userGoal\nPrevious Steps:\n$historyText\nCurrent Screen UI Elements:\n$screenElements"
+        val memoryText = NovaMemory.buildMemoryContext()
+        val memoryBlock = if (memoryText.isNotEmpty()) "Memory:\n$memoryText\n\n" else ""
+        val userMessage = "${memoryBlock}User Goal: $userGoal\nPrevious Steps:\n$historyText\nCurrent Screen UI Elements:\n$screenElements"
         var lastErrorMsg = "Unknown error"
 
         for (modelName in modelsToTry) {
