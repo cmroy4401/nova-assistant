@@ -30,7 +30,8 @@ object NovaBrain {
 
     suspend fun decideNextAction(
         userGoal: String,
-        screenElements: String
+        screenElements: String,
+        stepHistory: List<String> = emptyList()
     ): JSONObject = withContext(Dispatchers.IO) {
 
         val cleanKey = apiKey.trim()
@@ -71,7 +72,8 @@ object NovaBrain {
         val apiUrl = GROQ_API_URL
         val modelsToTry = fetchActiveGroqModels(cleanKey).ifEmpty { groqModelsList }
 
-        val userMessage = "User Goal: $userGoal\nCurrent Screen UI Elements:\n$screenElements"
+        val historyText = if (stepHistory.isEmpty()) "None" else stepHistory.joinToString("\n")
+        val userMessage = "User Goal: $userGoal\nPrevious Steps:\n$historyText\nCurrent Screen UI Elements:\n$screenElements"
         var lastErrorMsg = "Unknown error"
 
         for (modelName in modelsToTry) {

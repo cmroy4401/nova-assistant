@@ -86,13 +86,14 @@ class NovaAccessibilityService : AccessibilityService() {
             var stepCount = 0
             val maxSteps = 12
             var lastSpokenStatus = ""
+            val stepHistory = mutableListOf<String>()
 
             while (isTaskRunning && !isGreyLocked && stepCount < maxSteps) {
                 stepCount++
                 val root = rootInActiveWindow
                 val screenData = if (root != null) extractScreenElementsWithBounds(root) else "Empty screen"
 
-                val decision: JSONObject = NovaBrain.decideNextAction(userGoal, screenData)
+                val decision: JSONObject = NovaBrain.decideNextAction(userGoal, screenData, stepHistory)
                 val action = decision.optString("action", "DONE")
                 val stepStatus = decision.optString("status", "").trim()
 
@@ -110,9 +111,10 @@ class NovaAccessibilityService : AccessibilityService() {
                         val y = decision.optInt("y", -1)
                         val btnText = decision.optString("text", "")
                         if (btnText.isNotEmpty() && root != null && clickNodeByText(root, btnText)) {
-                            // Text se click ho gaya
+                            stepHistory.add("$stepCount. CLICK '$btnText'")
                         } else if (x > 0 && y > 0) {
                             performTap(x.toFloat(), y.toFloat())
+                            stepHistory.add("$stepCount. CLICK ($x,$y)")
                         }
                         delay(800)
                     }
@@ -120,6 +122,7 @@ class NovaAccessibilityService : AccessibilityService() {
                         val textToType = decision.optString("text", "")
                         if (root != null) {
                             typeIntoFocusedOrFirstInput(root, textToType)
+                            stepHistory.add("$stepCount. TYPE '$textToType'")
                         }
                         delay(600)
                     }
@@ -127,10 +130,12 @@ class NovaAccessibilityService : AccessibilityService() {
                         val dm = resources.displayMetrics
                         val cx = dm.widthPixels * 0.5f
                         performSwipe(cx, dm.heightPixels * 0.75f, cx, dm.heightPixels * 0.25f)
+                        stepHistory.add("$stepCount. SCROLL_DOWN")
                         delay(700)
                     }
                     "BACK" -> {
                         performGlobalAction(GLOBAL_ACTION_BACK)
+                        stepHistory.add("$stepCount. BACK")
                         delay(700)
                     }
                     "OPEN_APP" -> {
@@ -139,6 +144,7 @@ class NovaAccessibilityService : AccessibilityService() {
                         if (launchIntent != null) {
                             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             startActivity(launchIntent)
+                            stepHistory.add("$stepCount. OPEN_APP $pkg")
                         }
                         delay(1400)
                     }

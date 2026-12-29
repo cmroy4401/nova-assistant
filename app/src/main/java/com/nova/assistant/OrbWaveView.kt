@@ -12,7 +12,7 @@ import kotlin.math.sin
 class OrbWaveView(context: Context) : View(context) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#22D3EE")
+        color = Color.parseColor("#F5B942")
         style = Paint.Style.FILL
     }
 

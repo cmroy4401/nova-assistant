@@ -10,11 +10,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -40,32 +40,28 @@ class FloatingOrbService : Service() {
         }
 
         fun showReplyCard(reply: String) {
-            currentBubbleText = ""
-            if (MainActivity.isInForeground) {
-                currentReplyText = ""
-                instance?.postUpdate()
-                return
-            }
-            currentReplyText = reply
+            val short = reply.replace("\n", " ").trim().take(60)
+            currentBubbleText = if (short.isNotEmpty()) short else ""
+            currentReplyText = ""
             instance?.postUpdate()
-            instance?.scheduleReplyAutoHide()
+            instance?.scheduleBubbleAutoClear()
         }
     }
 
     private lateinit var windowManager: WindowManager
-    private lateinit var containerLayout: LinearLayout
+    private lateinit var pillLayout: LinearLayout
     private lateinit var orbContainer: FrameLayout
     private lateinit var orbLabel: TextView
     private lateinit var orbWaveView: OrbWaveView
-    private lateinit var statusBubble: TextView
-    private lateinit var replyCard: LinearLayout
-    private lateinit var replyTextView: TextView
+    private lateinit var statusText: TextView
+    private lateinit var closeBtn: TextView
     private lateinit var params: WindowManager.LayoutParams
     private val handler = Handler(Looper.getMainLooper())
 
-    private val autoHideReplyRunnable = Runnable {
+    private val autoClearRunnable = Runnable {
+        currentBubbleText = ""
         currentReplyText = ""
-        updateOrbAndBubble()
+        updateNotchPill()
     }
 
     private fun dp(value: Int): Int {
@@ -73,12 +69,12 @@ class FloatingOrbService : Service() {
     }
 
     private fun postUpdate() {
-        handler.post { updateOrbAndBubble() }
+        handler.post { updateNotchPill() }
     }
 
-    private fun scheduleReplyAutoHide() {
-        handler.removeCallbacks(autoHideReplyRunnable)
-        handler.postDelayed(autoHideReplyRunnable, 4000L)
+    private fun scheduleBubbleAutoClear() {
+        handler.removeCallbacks(autoClearRunnable)
+        handler.postDelayed(autoClearRunnable, 3500L)
     }
 
     override fun onCreate() {
@@ -93,29 +89,31 @@ class FloatingOrbService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        containerLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.START
-        }
-
-        val topRow = LinearLayout(this).apply {
+        // Sleek compact Top Notch Pill (Video 2 style)
+        pillLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(5), dp(10), dp(5))
+            elevation = dp(8).toFloat()
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E60D0B07"))
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.parseColor("#3B311D"))
+            }
         }
 
-        val orbSize = dp(52)
+        val badgeSize = dp(34)
         orbContainer = FrameLayout(this).apply {
-            background = createOrbDrawable(isLocked = false, isActive = false)
-            elevation = dp(6).toFloat()
-            layoutParams = LinearLayout.LayoutParams(orbSize, orbSize)
+            background = createBadgeDrawable(isLocked = false, isActive = false)
+            layoutParams = LinearLayout.LayoutParams(badgeSize, badgeSize)
         }
 
         orbLabel = TextView(this).apply {
             text = "N."
-            textSize = 19f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#F8FAFC"))
+            setTextColor(Color.parseColor("#F5B942"))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -125,8 +123,8 @@ class FloatingOrbService : Service() {
         orbWaveView = OrbWaveView(this).apply {
             visibility = View.GONE
             layoutParams = FrameLayout.LayoutParams(
-                dp(34),
-                dp(28),
+                dp(22),
+                dp(20),
                 Gravity.CENTER
             )
         }
@@ -134,83 +132,39 @@ class FloatingOrbService : Service() {
         orbContainer.addView(orbLabel)
         orbContainer.addView(orbWaveView)
 
-        statusBubble = TextView(this).apply {
+        statusText = TextView(this).apply {
             text = ""
-            textSize = 13f
-            maxWidth = dp(240)
-            setTextColor(Color.parseColor("#0D1030"))
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            visibility = View.GONE
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FFFDF5"))
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(2), Color.parseColor("#6366F1"))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(dp(8), 0, 0, 0)
-            }
-        }
-
-        topRow.addView(orbContainer)
-        topRow.addView(statusBubble)
-
-        replyCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FFFFFF"))
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), Color.parseColor("#E0E0E0"))
-            }
-            elevation = dp(6).toFloat()
-            layoutParams = LinearLayout.LayoutParams(
-                dp(250),
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, dp(8), 0, 0)
-            }
-        }
-
-        replyTextView = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.parseColor("#1A1F4D"))
-        }
-
-        val openChatBtn = Button(this).apply {
-            text = "Open chat"
             textSize = 12f
-            isAllCaps = false
-            setTextColor(Color.parseColor("#FFFFFF"))
+            maxWidth = dp(200)
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(Color.parseColor("#F8F3E6"))
+            setPadding(dp(8), 0, dp(8), 0)
+            visibility = View.GONE
+        }
+
+        closeBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#A89E88"))
+            val size = dp(24)
+            layoutParams = LinearLayout.LayoutParams(size, size)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#4F46E5"))
-                cornerRadius = dp(12).toFloat()
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#1E1A12"))
             }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(36)
-            ).apply {
-                setMargins(0, dp(8), 0, 0)
-            }
+            visibility = View.GONE
             setOnClickListener {
-                currentReplyText = ""
-                updateOrbAndBubble()
-                openMainActivity()
+                Toast.makeText(this@FloatingOrbService, "Nova band ho gaya", Toast.LENGTH_SHORT).show()
+                stopService(Intent(this@FloatingOrbService, NovaForegroundService::class.java))
+                stopSelf()
             }
         }
 
-        replyCard.addView(replyTextView)
-        replyCard.addView(openChatBtn)
-        replyCard.setOnClickListener {
-            currentReplyText = ""
-            updateOrbAndBubble()
-        }
-
-        containerLayout.addView(topRow)
-        containerLayout.addView(replyCard)
+        pillLayout.addView(orbContainer)
+        pillLayout.addView(statusText)
+        pillLayout.addView(closeBtn)
 
         params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -219,14 +173,14 @@ class FloatingOrbService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = dp(16)
-            y = dp(110)
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            x = 0
+            y = dp(42)
         }
 
         setupDragAndTouch()
-        windowManager.addView(containerLayout, params)
-        updateOrbAndBubble()
+        windowManager.addView(pillLayout, params)
+        updateNotchPill()
     }
 
     private fun openMainActivity() {
@@ -236,27 +190,27 @@ class FloatingOrbService : Service() {
         startActivity(intent)
     }
 
-    private fun createOrbDrawable(isLocked: Boolean, isActive: Boolean): GradientDrawable {
+    private fun createBadgeDrawable(isLocked: Boolean, isActive: Boolean): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             when {
                 isLocked -> {
-                    setColor(Color.parseColor("#334155"))
-                    setStroke(dp(3), Color.parseColor("#94A3B8"))
+                    setColor(Color.parseColor("#2E2C28"))
+                    setStroke(dp(2), Color.parseColor("#94A3B8"))
                 }
                 isActive -> {
-                    setColor(Color.parseColor("#1E1B4B"))
-                    setStroke(dp(3), Color.parseColor("#22D3EE"))
+                    setColor(Color.parseColor("#241C0C"))
+                    setStroke(dp(2), Color.parseColor("#F5B942"))
                 }
                 else -> {
-                    setColor(Color.parseColor("#111526"))
-                    setStroke(dp(3), Color.parseColor("#6366F1"))
+                    setColor(Color.parseColor("#17130C"))
+                    setStroke(dp(2), Color.parseColor("#8A6A28"))
                 }
             }
         }
     }
 
-    private fun updateOrbAndBubble() {
+    private fun updateNotchPill() {
         val locked = NovaAccessibilityService.isGreyLocked
         val activeTask = NovaAccessibilityService.isTaskRunning
         val showWave = isListeningNow || isSpeakingNow
@@ -265,13 +219,14 @@ class FloatingOrbService : Service() {
             orbWaveView.stopWave()
             orbLabel.visibility = View.VISIBLE
             orbLabel.text = "🔒"
-            orbContainer.background = createOrbDrawable(isLocked = true, isActive = false)
-            statusBubble.visibility = View.GONE
-            replyCard.visibility = View.GONE
+            orbContainer.background = createBadgeDrawable(isLocked = true, isActive = false)
+            statusText.text = "Locked"
+            statusText.visibility = View.VISIBLE
+            closeBtn.visibility = View.GONE
             return
         }
 
-        orbContainer.background = createOrbDrawable(isLocked = false, isActive = showWave || activeTask)
+        orbContainer.background = createBadgeDrawable(isLocked = false, isActive = showWave || activeTask)
         if (showWave) {
             orbLabel.visibility = View.GONE
             orbWaveView.startWave()
@@ -281,31 +236,21 @@ class FloatingOrbService : Service() {
             orbLabel.text = "N."
         }
 
-        when {
-            currentBubbleText.isNotEmpty() -> {
-                statusBubble.text = currentBubbleText
-                statusBubble.visibility = View.VISIBLE
-                replyCard.visibility = View.GONE
-            }
-            isListeningNow -> {
-                statusBubble.text = "Listening..."
-                statusBubble.visibility = View.VISIBLE
-                replyCard.visibility = View.GONE
-            }
-            else -> {
-                statusBubble.visibility = View.GONE
-            }
+        val displayMsg = when {
+            currentBubbleText.isNotEmpty() -> currentBubbleText
+            isListeningNow -> "Listening... say a task"
+            isSpeakingNow -> "Speaking..."
+            activeTask -> "Working..."
+            else -> ""
         }
 
-        if (currentReplyText.isNotEmpty() && !isListeningNow && !activeTask) {
-            val wasHidden = replyCard.visibility != View.VISIBLE
-            replyTextView.text = currentReplyText
-            replyCard.visibility = View.VISIBLE
-            if (wasHidden) {
-                scheduleReplyAutoHide()
-            }
-        } else if (isListeningNow || activeTask) {
-            replyCard.visibility = View.GONE
+        if (displayMsg.isNotEmpty()) {
+            statusText.text = displayMsg
+            statusText.visibility = View.VISIBLE
+            closeBtn.visibility = View.VISIBLE
+        } else {
+            statusText.visibility = View.GONE
+            closeBtn.visibility = View.GONE
         }
     }
 
@@ -327,7 +272,7 @@ class FloatingOrbService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     params.x = initialX + (event.rawX - initialTouchX).toInt()
                     params.y = initialY + (event.rawY - initialTouchY).toInt()
-                    windowManager.updateViewLayout(containerLayout, params)
+                    windowManager.updateViewLayout(pillLayout, params)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -357,9 +302,9 @@ class FloatingOrbService : Service() {
         if (::orbWaveView.isInitialized) {
             orbWaveView.stopWave()
         }
-        if (::containerLayout.isInitialized) {
+        if (::pillLayout.isInitialized) {
             try {
-                windowManager.removeView(containerLayout)
+                windowManager.removeView(pillLayout)
             } catch (_: Exception) {}
         }
         super.onDestroy()

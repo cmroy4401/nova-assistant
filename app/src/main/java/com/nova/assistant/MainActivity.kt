@@ -19,6 +19,7 @@ import android.view.View
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
 
 class MainActivity : Activity() {
 
@@ -41,11 +42,11 @@ class MainActivity : Activity() {
 
     private fun styleStatusPill(view: TextView, label: String, active: Boolean, activeHex: String) {
         view.text = (if (active) "● " else "○ ") + label
-        view.setTextColor(Color.parseColor(if (active) activeHex else "#94A3B8"))
+        view.setTextColor(Color.parseColor(if (active) activeHex else "#8F8573"))
         view.background = GradientDrawable().apply {
-            setColor(Color.parseColor(if (active) "#111A2E" else "#0F1322"))
+            setColor(Color.parseColor(if (active) "#1F190E" else "#15110A"))
             cornerRadius = dp(14).toFloat()
-            setStroke(dp(1), Color.parseColor(if (active) activeHex else "#1E2642"))
+            setStroke(dp(1), Color.parseColor(if (active) activeHex else "#2C2416"))
         }
     }
 
@@ -55,16 +56,24 @@ class MainActivity : Activity() {
         val accessOn = NovaAccessibilityService.instance != null
 
         if (hasKey) {
-            subtitleText.text = "⚡ Groq Ready"
-            subtitleText.setTextColor(Color.parseColor("#22D3EE"))
+            subtitleText.text = "● Groq Ready"
+            subtitleText.setTextColor(Color.parseColor("#F5B942"))
         } else {
             subtitleText.text = "⚠ Groq Key set karein"
             subtitleText.setTextColor(Color.parseColor("#FB923C"))
         }
 
-        styleStatusPill(groqPill, "Groq", hasKey, "#22D3EE")
+        styleStatusPill(groqPill, "Groq", hasKey, "#F5B942")
         styleStatusPill(micPill, if (micOn) "Mic On" else "Mic Off", micOn, "#34D399")
         styleStatusPill(accessPill, if (accessOn) "Access On" else "Access Off", accessOn, "#34D399")
+    }
+
+    private fun getGreeting(): String {
+        return when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            else -> "Good evening"
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,47 +83,15 @@ class MainActivity : Activity() {
 
         val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#060810"))
-            setPadding(dp(14), dp(14), dp(14), dp(12))
+            setBackgroundColor(Color.parseColor("#0D0B07"))
+            setPadding(dp(16), dp(14), dp(16), dp(12))
         }
 
-        // 1. Layered Header Card
-        val headerCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F1322"))
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.parseColor("#1E2642"))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, 0, 0, dp(8))
-            }
-        }
-
-        val headerRow = LinearLayout(this).apply {
+        // 1. Sleek Video 2 Top Bar
+        val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-        }
-
-        val logoBadge = TextView(this).apply {
-            text = "N."
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#F8FAFC"))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#14192D"))
-                setStroke(dp(2), Color.parseColor("#6366F1"))
-            }
-            val size = dp(42)
-            layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                setMargins(0, 0, dp(12), 0)
-            }
+            setPadding(dp(2), dp(4), dp(2), dp(8))
         }
 
         val titleCol = LinearLayout(this).apply {
@@ -124,9 +101,9 @@ class MainActivity : Activity() {
 
         val titleText = TextView(this).apply {
             text = "Nova"
-            textSize = 20f
+            textSize = 22f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#F8FAFC"))
+            setTextColor(Color.parseColor("#F8F3E6"))
         }
 
         subtitleText = TextView(this).apply {
@@ -137,53 +114,51 @@ class MainActivity : Activity() {
         titleCol.addView(titleText)
         titleCol.addView(subtitleText)
 
+        val startBtn = Button(this).apply {
+            text = "🎙 Start"
+            textSize = 12f
+            isAllCaps = false
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#0D0B07"))
+            setPadding(dp(14), 0, dp(14), 0)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F5B942"))
+                cornerRadius = dp(18).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(36)
+            ).apply {
+                setMargins(0, 0, dp(8), 0)
+            }
+            setOnClickListener { checkPermissionsAndStartNova() }
+        }
+
         val settingsBtn = TextView(this).apply {
             text = "⚙"
             textSize = 18f
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(Color.parseColor("#F5B942"))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#161B30"))
-                setStroke(dp(1), Color.parseColor("#2A3356"))
+                setColor(Color.parseColor("#17130C"))
+                setStroke(dp(1), Color.parseColor("#3B311D"))
             }
-            val size = dp(38)
-            layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                setMargins(0, 0, dp(8), 0)
-            }
+            val size = dp(36)
+            layoutParams = LinearLayout.LayoutParams(size, size)
             setOnClickListener { showSettingsDialog() }
         }
 
-        val startBtn = Button(this).apply {
-            text = "▶ Start"
-            textSize = 13f
-            isAllCaps = false
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#FFFFFF"))
-            setPadding(dp(16), 0, dp(16), 0)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#22D3EE"))
-            ).apply {
-                cornerRadius = dp(20).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(38)
-            )
-            setOnClickListener { checkPermissionsAndStartNova() }
-        }
-
-        headerRow.addView(logoBadge)
-        headerRow.addView(titleCol)
-        headerRow.addView(settingsBtn)
-        headerRow.addView(startBtn)
+        topBar.addView(titleCol)
+        topBar.addView(startBtn)
+        topBar.addView(settingsBtn)
+        rootLayout.addView(topBar)
 
         // Live 3-pill Status Strip
         val statusStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.START
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(2), 0, dp(10))
         }
 
         fun makePill(onClick: () -> Unit): TextView {
@@ -208,14 +183,11 @@ class MainActivity : Activity() {
         statusStrip.addView(groqPill)
         statusStrip.addView(micPill)
         statusStrip.addView(accessPill)
-
-        headerCard.addView(headerRow)
-        headerCard.addView(statusStrip)
-        rootLayout.addView(headerCard)
+        rootLayout.addView(statusStrip)
 
         updateLiveStatus()
 
-        // 2. Scrollable Chat Area
+        // 2. Scrollable Content Area (Dashboard when empty, Chat when active)
         scrollView = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(
@@ -227,7 +199,7 @@ class MainActivity : Activity() {
 
         chatContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(2), dp(6), dp(2), dp(8))
+            setPadding(0, dp(4), 0, dp(8))
         }
         scrollView.addView(chatContainer)
         rootLayout.addView(scrollView)
@@ -249,15 +221,15 @@ class MainActivity : Activity() {
             }
         }
 
-        // 3. Elevated Pill Input Bar
+        // 3. Bottom Pill Input Bar (Video 2 style)
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(6), dp(6), dp(6))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F1322"))
+                setColor(Color.parseColor("#17130C"))
                 cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.parseColor("#263052"))
+                setStroke(dp(1), Color.parseColor("#3B311D"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -268,27 +240,26 @@ class MainActivity : Activity() {
         }
 
         messageInput = EditText(this).apply {
-            hint = "Boliye ya task likhein..."
+            hint = "Chat or give a task..."
             textSize = 14f
-            setTextColor(Color.parseColor("#F8FAFC"))
-            setHintTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.parseColor("#F8F3E6"))
+            setHintTextColor(Color.parseColor("#7D735F"))
             background = null
             setPadding(dp(2), dp(8), dp(8), dp(8))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val sendBtn = TextView(this).apply {
-            text = "➤"
-            textSize = 18f
+            text = "↑"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#FFFFFF"))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#22D3EE"))
-            ).apply {
+            setTextColor(Color.parseColor("#0D0B07"))
+            background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#F5B942"))
             }
-            val size = dp(42)
+            val size = dp(40)
             layoutParams = LinearLayout.LayoutParams(size, size)
             setOnClickListener {
                 val cmd = messageInput.text.toString().trim()
@@ -307,81 +278,117 @@ class MainActivity : Activity() {
         setContentView(rootLayout)
     }
 
-    private fun showWelcomeCard() {
-        val card = LinearLayout(this).apply {
+    private fun showDashboardHome() {
+        val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(8), dp(22), dp(8), dp(18))
+        }
+
+        // Large glowing N. badge
+        val bigLogo = TextView(this).apply {
+            text = "N."
+            textSize = 34f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#F8F3E6"))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F1322"))
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.parseColor("#1E2642"))
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#17130C"))
+                setStroke(dp(3), Color.parseColor("#F5B942"))
             }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, dp(8), 0, dp(12))
+            val size = dp(84)
+            layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                setMargins(0, 0, 0, dp(16))
             }
+            setOnClickListener { checkPermissionsAndStartNova() }
         }
 
-        val badge = TextView(this).apply {
-            text = "AUTONOMOUS AI AGENT"
-            textSize = 10f
+        val greeting = TextView(this).apply {
+            text = getGreeting()
+            textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#22D3EE"))
+            setTextColor(Color.parseColor("#F8F3E6"))
+        }
+
+        val sub = TextView(this).apply {
+            text = "What should I take care of?"
+            textSize = 14f
+            setTextColor(Color.parseColor("#A89E88"))
+            setPadding(0, dp(4), 0, 0)
+        }
+
+        hero.addView(bigLogo)
+        hero.addView(greeting)
+        hero.addView(sub)
+        chatContainer.addView(hero)
+
+        val sectionLabel = TextView(this).apply {
+            text = "QUICK ACTIONS"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.08f
+            setTextColor(Color.parseColor("#8F8573"))
+            setPadding(dp(4), dp(8), 0, dp(8))
         }
+        chatContainer.addView(sectionLabel)
 
-        val heading = TextView(this).apply {
-            text = "Ye chatbot nahi.\nYe phone khud chalta hai."
-            textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#F8FAFC"))
-            setPadding(0, dp(8), 0, dp(8))
-        }
+        val actions = listOf(
+            Triple("▶", "YouTube", "YouTube kholo"),
+            Triple("⌕", "Chrome", "Chrome kholo"),
+            Triple("✉", "WhatsApp", "WhatsApp kholo"),
+            Triple("⚙", "Settings", "Settings kholo")
+        )
 
-        val desc = TextView(this).apply {
-            text = "Upar status pills real-time dikhate hain ki Groq, Mic aur Accessibility active hain ya nahi. Kisi bhi pill par tap karke setup karein."
-            textSize = 13f
-            setTextColor(Color.parseColor("#94A3B8"))
-            setLineSpacing(dp(2).toFloat(), 1f)
-        }
-
-        val chipRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(14), 0, 0)
-        }
-
-        listOf("YouTube kholo", "Chrome search").forEach { sample ->
-            val chip = TextView(this).apply {
-                text = sample
-                textSize = 12f
-                setTextColor(Color.parseColor("#E2E8F0"))
-                setPadding(dp(12), dp(7), dp(12), dp(7))
+        fun buildActionCard(icon: String, title: String, cmd: String): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(14), dp(14), dp(14))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#161B30"))
+                    setColor(Color.parseColor("#17130C"))
                     cornerRadius = dp(16).toFloat()
-                    setStroke(dp(1), Color.parseColor("#2A3356"))
+                    setStroke(dp(1), Color.parseColor("#2E2617"))
                 }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    setMargins(0, 0, dp(8), 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(dp(4), dp(4), dp(4), dp(4))
                 }
+                val iconView = TextView(this@MainActivity).apply {
+                    text = icon
+                    textSize = 18f
+                    setTextColor(Color.parseColor("#F5B942"))
+                }
+                val titleView = TextView(this@MainActivity).apply {
+                    text = title
+                    textSize = 14f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.parseColor("#F8F3E6"))
+                    setPadding(0, dp(6), 0, dp(2))
+                }
+                val descView = TextView(this@MainActivity).apply {
+                    text = cmd
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#8F8573"))
+                }
+                addView(iconView)
+                addView(titleView)
+                addView(descView)
                 setOnClickListener {
-                    appendAndSaveMessage("You", sample)
-                    runCommand(sample)
+                    appendAndSaveMessage("You", cmd)
+                    runCommand(cmd)
                 }
             }
-            chipRow.addView(chip)
         }
 
-        card.addView(badge)
-        card.addView(heading)
-        card.addView(desc)
-        card.addView(chipRow)
-        chatContainer.addView(card)
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(buildActionCard(actions[0].first, actions[0].second, actions[0].third))
+        row1.addView(buildActionCard(actions[1].first, actions[1].second, actions[1].third))
+
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row2.addView(buildActionCard(actions[2].first, actions[2].second, actions[2].third))
+        row2.addView(buildActionCard(actions[3].first, actions[3].second, actions[3].third))
+
+        chatContainer.addView(row1)
+        chatContainer.addView(row2)
     }
 
     private fun showSettingsDialog() {
@@ -410,13 +417,13 @@ class MainActivity : Activity() {
         }
 
         val clearChatBtn = Button(this).apply {
-            text = "🗑 Chat History Clear Karein"
+            text = "🗑 Home / Chat Clear Karein"
             isAllCaps = false
             setOnClickListener {
                 prefs.edit().remove("chat_history_json").apply()
                 chatContainer.removeAllViews()
-                showWelcomeCard()
-                Toast.makeText(this@MainActivity, "Chat cleared!", Toast.LENGTH_SHORT).show()
+                showDashboardHome()
+                Toast.makeText(this@MainActivity, "Cleared!", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -471,12 +478,12 @@ class MainActivity : Activity() {
     private fun loadSavedChat() {
         val raw = prefs.getString("chat_history_json", "") ?: ""
         if (raw.isBlank()) {
-            showWelcomeCard()
+            showDashboardHome()
             return
         }
         val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
         if (arr.length() == 0) {
-            showWelcomeCard()
+            showDashboardHome()
             return
         }
         for (i in 0 until arr.length()) {
@@ -503,7 +510,7 @@ class MainActivity : Activity() {
             this.text = if (isUser) "You" else "Nova"
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor(if (isUser) "#818CF8" else "#22D3EE"))
+            setTextColor(Color.parseColor(if (isUser) "#F5B942" else "#A89E88"))
             setPadding(dp(8), 0, dp(8), dp(2))
         }
 
@@ -511,22 +518,13 @@ class MainActivity : Activity() {
             this.text = text
             textSize = 14f
             setLineSpacing(dp(2).toFloat(), 1f)
-            setTextColor(Color.parseColor(if (isUser) "#FFFFFF" else "#E2E8F0"))
+            setTextColor(Color.parseColor(if (isUser) "#0D0B07" else "#F8F3E6"))
             setPadding(dp(14), dp(10), dp(14), dp(10))
             maxWidth = (resources.displayMetrics.widthPixels * 0.82f).toInt()
-            background = if (isUser) {
-                GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(Color.parseColor("#4F46E5"), Color.parseColor("#3B82F6"))
-                ).apply {
-                    cornerRadius = dp(18).toFloat()
-                }
-            } else {
-                GradientDrawable().apply {
-                    setColor(Color.parseColor("#0F1322"))
-                    cornerRadius = dp(18).toFloat()
-                    setStroke(dp(1), Color.parseColor("#1E2642"))
-                }
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(if (isUser) "#F5B942" else "#17130C"))
+                cornerRadius = dp(18).toFloat()
+                if (!isUser) setStroke(dp(1), Color.parseColor("#2E2617"))
             }
         }
 
