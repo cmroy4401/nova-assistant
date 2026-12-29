@@ -25,6 +25,11 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_STOP = "com.nova.assistant.STOP_NOVA"
         var isRunning = false
         var onVoiceCommandReceived: ((String, String) -> Unit)? = null
+        private var instance: NovaForegroundService? = null
+
+        fun triggerListenNow() {
+            instance?.forceListenNow()
+        }
     }
 
     private var speechRecognizer: SpeechRecognizer? = null
@@ -32,8 +37,22 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     private var isAwakeForCommand = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    private fun forceListenNow() {
+        mainHandler.post {
+            if (NovaAccessibilityService.isGreyLocked) return@post
+            isAwakeForCommand = true
+            FloatingOrbService.isListeningNow = true
+            FloatingOrbService.updateBubble("Listening...")
+            try {
+                speechRecognizer?.cancel()
+            } catch (_: Exception) {}
+            startListening()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        instance = this
         isRunning = true
         createNotificationChannel()
         startForeground(101, buildNotification("Nova sun raha hai — 'Hey Nova' bolein"))
@@ -106,12 +125,15 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {
                 FloatingOrbService.isListeningNow = false
+                FloatingOrbService.notifyStateChanged()
             }
 
             override fun onError(error: Int) {
                 FloatingOrbService.isListeningNow = false
+                FloatingOrbService.notifyStateChanged()
                 if (isRunning && !NovaAccessibilityService.isGreyLocked) {
-                    scheduleRestartListening(700)
+                    val delay = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 300L else 800L
+                    scheduleRestartListening(delay)
                 }
             }
 
@@ -121,40 +143,52 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
                 val spokenText = matches?.firstOrNull()?.lowercase()?.trim() ?: ""
 
                 if (NovaAccessibilityService.isGreyLocked) {
+                    FloatingOrbService.notifyStateChanged()
                     scheduleRestartListening(1500)
                     return
                 }
 
-                if (spokenText.contains("nova band ho jao") || spokenText.contains("stop nova")) {
+                if (spokenText.contains("nova band ho jao") ||
+                    spokenText.contains("stop nova") ||
+                    spokenText.contains("नोवा बंद हो जाओ")
+                ) {
                     speak("Theek hai, Nova band ho raha hai.")
                     stopSelf()
                     return
                 }
 
-                if (spokenText.contains("hey nova") || spokenText.contains("nova")) {
-                    val cleanCommand = spokenText.replace("hey nova", "").replace("nova", "").trim()
+                val wakeWords = listOf("hey nova", "हे नोवा", "nova", "नोवा", "nava", "noah", "noha")
+                val matchedWake = wakeWords.firstOrNull { spokenText.contains(it) }
+
+                if (matchedWake != null) {
+                    var cleanCommand = spokenText
+                    wakeWords.forEach { cleanCommand = cleanCommand.replace(it, "") }
+                    cleanCommand = cleanCommand.trim()
                     if (cleanCommand.isNotEmpty()) {
-                        FloatingOrbService.currentBubbleText = cleanCommand
+                        FloatingOrbService.updateBubble(cleanCommand)
                         processCommand(cleanCommand)
                     } else {
                         isAwakeForCommand = true
                         FloatingOrbService.isListeningNow = true
+                        FloatingOrbService.notifyStateChanged()
                         speak("Ji, boliye?")
                     }
                 } else if (isAwakeForCommand && spokenText.isNotEmpty()) {
                     isAwakeForCommand = false
-                    FloatingOrbService.currentBubbleText = spokenText
+                    FloatingOrbService.updateBubble(spokenText)
                     processCommand(spokenText)
+                } else {
+                    FloatingOrbService.notifyStateChanged()
                 }
 
-                if (isRunning) scheduleRestartListening(400)
+                if (isRunning) scheduleRestartListening(350)
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
                 if (isAwakeForCommand) {
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (!partial.isNullOrBlank()) {
-                        FloatingOrbService.currentBubbleText = partial
+                        FloatingOrbService.updateBubble(partial)
                     }
                 }
             }

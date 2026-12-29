@@ -22,6 +22,10 @@ import org.json.JSONObject
 
 class MainActivity : Activity() {
 
+    companion object {
+        var isInForeground: Boolean = false
+    }
+
     private lateinit var chatContainer: LinearLayout
     private lateinit var scrollView: ScrollView
     private lateinit var messageInput: EditText
@@ -460,6 +464,16 @@ class MainActivity : Activity() {
         }
         startService(Intent(this, FloatingOrbService::class.java))
         Toast.makeText(this, "Nova active hai — 'Hey Nova' bolein!", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isInForeground = true
+    }
+
+    override fun onPause() {
+        isInForeground = false
+        super.onPause()
     }
 
     override fun onRequestPermissionsResult(

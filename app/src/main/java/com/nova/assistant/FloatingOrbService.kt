@@ -41,6 +41,11 @@ class FloatingOrbService : Service() {
 
         fun showReplyCard(reply: String) {
             currentBubbleText = ""
+            if (MainActivity.isInForeground) {
+                currentReplyText = ""
+                instance?.postUpdate()
+                return
+            }
             currentReplyText = reply
             instance?.postUpdate()
             instance?.scheduleReplyAutoHide()
@@ -73,7 +78,7 @@ class FloatingOrbService : Service() {
 
     private fun scheduleReplyAutoHide() {
         handler.removeCallbacks(autoHideReplyRunnable)
-        handler.postDelayed(autoHideReplyRunnable, 5000L)
+        handler.postDelayed(autoHideReplyRunnable, 4000L)
     }
 
     override fun onCreate() {
@@ -199,6 +204,10 @@ class FloatingOrbService : Service() {
 
         replyCard.addView(replyTextView)
         replyCard.addView(openChatBtn)
+        replyCard.setOnClickListener {
+            currentReplyText = ""
+            updateOrbAndBubble()
+        }
 
         containerLayout.addView(topRow)
         containerLayout.addView(replyCard)
@@ -328,7 +337,11 @@ class FloatingOrbService : Service() {
                         stopService(Intent(this, NovaForegroundService::class.java))
                         stopSelf()
                     } else if (Math.abs(event.rawX - initialTouchX) < 10 && Math.abs(event.rawY - initialTouchY) < 10) {
-                        openMainActivity()
+                        if (NovaForegroundService.isRunning) {
+                            NovaForegroundService.triggerListenNow()
+                        } else {
+                            openMainActivity()
+                        }
                     }
                     true
                 }
