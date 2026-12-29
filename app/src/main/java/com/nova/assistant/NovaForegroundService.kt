@@ -70,6 +70,21 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             tts?.language = Locale("hi", "IN")
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    FloatingOrbService.isSpeakingNow = true
+                    FloatingOrbService.notifyStateChanged()
+                }
+                override fun onDone(utteranceId: String?) {
+                    FloatingOrbService.isSpeakingNow = false
+                    FloatingOrbService.notifyStateChanged()
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    FloatingOrbService.isSpeakingNow = false
+                    FloatingOrbService.notifyStateChanged()
+                }
+            })
         }
     }
 

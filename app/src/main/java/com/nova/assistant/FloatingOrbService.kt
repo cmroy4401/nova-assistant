@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -14,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -24,6 +26,7 @@ class FloatingOrbService : Service() {
         var currentBubbleText: String = ""
         var currentReplyText: String = ""
         var isListeningNow: Boolean = false
+        var isSpeakingNow: Boolean = false
         private var instance: FloatingOrbService? = null
 
         fun notifyStateChanged() {
@@ -45,9 +48,10 @@ class FloatingOrbService : Service() {
     }
 
     private lateinit var windowManager: WindowManager
-    private lateinit var edgeGlowView: EdgeGlowView
     private lateinit var containerLayout: LinearLayout
-    private lateinit var orbView: TextView
+    private lateinit var orbContainer: FrameLayout
+    private lateinit var orbLabel: TextView
+    private lateinit var orbWaveView: OrbWaveView
     private lateinit var statusBubble: TextView
     private lateinit var replyCard: LinearLayout
     private lateinit var replyTextView: TextView
@@ -84,22 +88,6 @@ class FloatingOrbService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        // 1. Fullscreen glowing edge border (non-touchable)
-        edgeGlowView = EdgeGlowView(this).apply {
-            visibility = View.GONE
-        }
-        val glowParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            layoutFlag,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        )
-        windowManager.addView(edgeGlowView, glowParams)
-
-        // 2. Floating orb + live status bubble + reply card
         containerLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
@@ -110,17 +98,36 @@ class FloatingOrbService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        orbView = TextView(this).apply {
+        val orbSize = dp(52)
+        orbContainer = FrameLayout(this).apply {
+            background = createOrbDrawable(isLocked = false, isActive = false)
+            elevation = dp(6).toFloat()
+            layoutParams = LinearLayout.LayoutParams(orbSize, orbSize)
+        }
+
+        orbLabel = TextView(this).apply {
             text = "N."
-            textSize = 20f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textSize = 19f
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#F8FAFC"))
-            background = createOrbDrawable(isLocked = false, isListening = false)
-            elevation = dp(6).toFloat()
-            val size = dp(52)
-            layoutParams = LinearLayout.LayoutParams(size, size)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
         }
+
+        orbWaveView = OrbWaveView(this).apply {
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                dp(34),
+                dp(28),
+                Gravity.CENTER
+            )
+        }
+
+        orbContainer.addView(orbLabel)
+        orbContainer.addView(orbWaveView)
 
         statusBubble = TextView(this).apply {
             text = ""
@@ -132,7 +139,7 @@ class FloatingOrbService : Service() {
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#FFFDF5"))
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(2), Color.parseColor("#F5C542"))
+                setStroke(dp(2), Color.parseColor("#6366F1"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -142,7 +149,7 @@ class FloatingOrbService : Service() {
             }
         }
 
-        topRow.addView(orbView)
+        topRow.addView(orbContainer)
         topRow.addView(statusBubble)
 
         replyCard = LinearLayout(this).apply {
@@ -172,9 +179,9 @@ class FloatingOrbService : Service() {
             text = "Open chat"
             textSize = 12f
             isAllCaps = false
-            setTextColor(Color.parseColor("#0D1030"))
+            setTextColor(Color.parseColor("#FFFFFF"))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F5C542"))
+                setColor(Color.parseColor("#4F46E5"))
                 cornerRadius = dp(12).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(
@@ -220,7 +227,7 @@ class FloatingOrbService : Service() {
         startActivity(intent)
     }
 
-    private fun createOrbDrawable(isLocked: Boolean, isListening: Boolean): GradientDrawable {
+    private fun createOrbDrawable(isLocked: Boolean, isActive: Boolean): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             when {
@@ -228,7 +235,7 @@ class FloatingOrbService : Service() {
                     setColor(Color.parseColor("#334155"))
                     setStroke(dp(3), Color.parseColor("#94A3B8"))
                 }
-                isListening -> {
+                isActive -> {
                     setColor(Color.parseColor("#1E1B4B"))
                     setStroke(dp(3), Color.parseColor("#22D3EE"))
                 }
@@ -243,25 +250,27 @@ class FloatingOrbService : Service() {
     private fun updateOrbAndBubble() {
         val locked = NovaAccessibilityService.isGreyLocked
         val activeTask = NovaAccessibilityService.isTaskRunning
+        val showWave = isListeningNow || isSpeakingNow
 
         if (locked) {
-            edgeGlowView.stopGlow()
-            orbView.text = "🔒"
-            orbView.background = createOrbDrawable(isLocked = true, isListening = false)
+            orbWaveView.stopWave()
+            orbLabel.visibility = View.VISIBLE
+            orbLabel.text = "🔒"
+            orbContainer.background = createOrbDrawable(isLocked = true, isActive = false)
             statusBubble.visibility = View.GONE
             replyCard.visibility = View.GONE
             return
         }
 
-        if (isListeningNow || activeTask) {
-            edgeGlowView.startGlow()
+        orbContainer.background = createOrbDrawable(isLocked = false, isActive = showWave || activeTask)
+        if (showWave) {
+            orbLabel.visibility = View.GONE
+            orbWaveView.startWave()
         } else {
-            edgeGlowView.stopGlow()
+            orbWaveView.stopWave()
+            orbLabel.visibility = View.VISIBLE
+            orbLabel.text = "N."
         }
-
-        orbView.text = if (isListeningNow) "●" else "N."
-        orbView.setTextColor(Color.parseColor(if (isListeningNow) "#22D3EE" else "#F8FAFC"))
-        orbView.background = createOrbDrawable(isLocked = false, isListening = isListeningNow)
 
         when {
             currentBubbleText.isNotEmpty() -> {
@@ -293,7 +302,7 @@ class FloatingOrbService : Service() {
         var initialTouchX = 0f
         var initialTouchY = 0f
 
-        orbView.setOnTouchListener { _, event ->
+        orbContainer.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = params.x
@@ -326,12 +335,10 @@ class FloatingOrbService : Service() {
 
     override fun onDestroy() {
         instance = null
+        isSpeakingNow = false
         handler.removeCallbacksAndMessages(null)
-        if (::edgeGlowView.isInitialized) {
-            edgeGlowView.stopGlow()
-            try {
-                windowManager.removeView(edgeGlowView)
-            } catch (_: Exception) {}
+        if (::orbWaveView.isInitialized) {
+            orbWaveView.stopWave()
         }
         if (::containerLayout.isInitialized) {
             try {

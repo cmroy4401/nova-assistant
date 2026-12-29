@@ -311,12 +311,12 @@ class MainActivity : Activity() {
         }
 
         val label = TextView(this).apply {
-            text = "FreeAI API Key (Hidden & Secure):"
+            text = "API Key (Groq 'gsk_...' Fast ya FreeAI):"
             textSize = 13f
         }
 
         val keyBox = EditText(this).apply {
-            hint = "Apni FreeAI Key paste karein"
+            hint = "Apni Groq ya FreeAI Key paste karein"
             setText(NovaBrain.apiKey)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }

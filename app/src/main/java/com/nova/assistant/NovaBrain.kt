@@ -13,10 +13,16 @@ import java.util.concurrent.TimeUnit
 object NovaBrain {
 
     private const val FREEAI_API_URL = "https://www.freeai.com/api/v1/chat/completions"
+    private const val GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 
+    // Groq key (gsk_...) -> ultra-fast 1-2s reply
+    private val groqModelsList = listOf(
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant"
+    )
 
-    // Pehle Qwen try karega, 400 aane par auto/chat:free par fallback karega
-    private val modelsList = listOf(
+    // Pehle Qwen try karega, error aane par auto/chat:free par fallback karega
+    private val freeAiModelsList = listOf(
         "qwen/qwen3.5-flash:free",
         "qwen/qwen3-vl-plus:free",
         "auto/chat:free"
@@ -25,8 +31,8 @@ object NovaBrain {
     var apiKey: String = ""
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .build()
 
@@ -68,6 +74,10 @@ object NovaBrain {
             - Sirf VALID JSON return karo.
         """.trimIndent()
 
+        val isGroq = cleanKey.startsWith("gsk_")
+        val apiUrl = if (isGroq) GROQ_API_URL else FREEAI_API_URL
+        val modelsList = if (isGroq) groqModelsList else freeAiModelsList
+
         val userMessage = "User Goal: $userGoal\nCurrent Screen UI Elements:\n$screenElements"
         var lastErrorMsg = "Unknown error"
 
@@ -82,7 +92,7 @@ object NovaBrain {
             }
 
             val request = Request.Builder()
-                .url(FREEAI_API_URL)
+                .url(apiUrl)
                 .addHeader("Authorization", "Bearer $cleanKey")
                 .addHeader("Content-Type", "application/json")
                 .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
