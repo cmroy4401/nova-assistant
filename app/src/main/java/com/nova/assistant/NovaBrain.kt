@@ -14,8 +14,9 @@ object NovaBrain {
 
     private const val GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 
-    // Single fixed model (no switching)
+    // Single primary model; falls back only on 429 (quota) / 503
     private const val SINGLE_MODEL = "gemini-3.8-flash"
+    private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
 
     var apiKey: String = ""
 
@@ -74,7 +75,7 @@ object NovaBrain {
         """.trimIndent()
 
         val apiUrl = GEMINI_API_URL
-        val modelsToTry = listOf(SINGLE_MODEL)
+        val modelsToTry = listOf(SINGLE_MODEL, FALLBACK_MODEL)
 
         val historyText = if (stepHistory.isEmpty()) "None" else stepHistory.joinToString("\n")
         val memoryText = NovaMemory.buildMemoryContext()
