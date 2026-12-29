@@ -118,6 +118,41 @@ class MainActivity : Activity() {
         titleCol.addView(titleText)
         titleCol.addView(subtitleText)
 
+        val liveBtn = Button(this).apply {
+            text = "⚡ Live"
+            textSize = 12f
+            isAllCaps = false
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F5B942"))
+            setPadding(dp(12), 0, dp(12), 0)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#17130C"))
+                cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#F5B942"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(36)
+            ).apply {
+                setMargins(0, 0, dp(8), 0)
+            }
+            setOnClickListener {
+                if (GeminiLiveClient.isRunning()) {
+                    GeminiLiveClient.stop()
+                    text = "⚡ Live"
+                } else {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 100)
+                        return@setOnClickListener
+                    }
+                    stopService(Intent(this@MainActivity, NovaForegroundService::class.java))
+                    startService(Intent(this@MainActivity, FloatingOrbService::class.java))
+                    GeminiLiveClient.start(NovaBrain.apiKey)
+                    text = "⏹ Stop Live"
+                }
+            }
+        }
+
         val startBtn = Button(this).apply {
             text = "🎙 Start"
             textSize = 12f
@@ -154,6 +189,7 @@ class MainActivity : Activity() {
         }
 
         topBar.addView(titleCol)
+        topBar.addView(liveBtn)
         topBar.addView(startBtn)
         topBar.addView(settingsBtn)
         rootLayout.addView(topBar)

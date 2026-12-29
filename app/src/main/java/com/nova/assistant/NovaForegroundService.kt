@@ -282,11 +282,9 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
-                if (isAwakeForCommand) {
-                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (!partial.isNullOrBlank()) {
-                        FloatingOrbService.updateBubble(partial)
-                    }
+                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!partial.isNullOrBlank()) {
+                    FloatingOrbService.updateBubble(partial)
                 }
             }
 
@@ -308,7 +306,6 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     private fun processCommand(command: String) {
         val service = NovaAccessibilityService.instance
         if (service != null) {
-            speak("Theek hai")
             FloatingOrbService.updateBubble(command)
             service.executeUserGoal(command) { reply ->
                 onVoiceCommandReceived?.invoke(command, reply)

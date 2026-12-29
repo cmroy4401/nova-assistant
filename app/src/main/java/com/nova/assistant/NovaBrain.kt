@@ -30,6 +30,7 @@ object NovaBrain {
     )
 
     var apiKey: String = ""
+    private var cachedWorkingModel: String? = null
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -81,7 +82,9 @@ object NovaBrain {
         """.trimIndent()
 
         val apiUrl = GEMINI_API_URL
-        val modelsToTry = geminiModelsList
+        val modelsToTry = cachedWorkingModel?.let { cached ->
+            listOf(cached) + geminiModelsList.filter { it != cached }
+        } ?: geminiModelsList
 
         val historyText = if (stepHistory.isEmpty()) "None" else stepHistory.joinToString("\n")
         val memoryText = NovaMemory.buildMemoryContext()
@@ -119,6 +122,7 @@ object NovaBrain {
                     }
 
                     val responseJson = JSONObject(bodyStr)
+                    cachedWorkingModel = modelName
                     val actualModelUsed = responseJson.optString("model", modelName)
 
                     val rawContent = responseJson
