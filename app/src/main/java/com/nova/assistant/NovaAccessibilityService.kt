@@ -84,7 +84,7 @@ class NovaAccessibilityService : AccessibilityService() {
         FloatingOrbService.notifyStateChanged()
         serviceScope.launch {
             var stepCount = 0
-            val maxSteps = 12
+            val maxSteps = 25
             var lastSpokenStatus = ""
             val stepHistory = mutableListOf<String>()
 
@@ -98,8 +98,9 @@ class NovaAccessibilityService : AccessibilityService() {
                     root = getBestRootNode()
                 }
                 val screenData = if (root != null) extractScreenElementsWithBounds(root) else "Empty screen"
+                val screenshotB64 = captureScreenshotBase64()
 
-                val decision: JSONObject = NovaBrain.decideNextAction(userGoal, screenData, stepHistory)
+                val decision: JSONObject = NovaBrain.decideNextAction(userGoal, screenData, stepHistory, screenshotB64)
                 val action = decision.optString("action", "DONE")
                 val stepStatus = decision.optString("status", "").trim()
 
@@ -304,6 +305,54 @@ class NovaAccessibilityService : AccessibilityService() {
         }
         for (i in 0 until node.childCount) {
             traverseElements(node.getChild(i), sb)
+        }
+    }
+
+    private suspend fun captureScreenshotBase64(): String? = suspendCancellableCoroutine { cont ->
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+            cont.resumeWith(Result.success(null))
+            return@suspendCancellableCoroutine
+        }
+        try {
+            takeScreenshot(
+                android.view.Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        try {
+                            val hwBuf = screenshot.hardwareBuffer
+                            val colorSpace = screenshot.colorSpace
+                            val bmp = android.graphics.Bitmap.wrapHardwareBuffer(hwBuf, colorSpace)
+                            val softBmp = bmp?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                            hwBuf.close()
+                            if (softBmp == null) {
+                                cont.resumeWith(Result.success(null))
+                                return
+                            }
+                            val targetW = 720
+                            val targetH = (softBmp.height * (targetW.toFloat() / softBmp.width)).toInt().coerceAtLeast(1)
+                            val scaled = android.graphics.Bitmap.createScaledBitmap(softBmp, targetW, targetH, true)
+                            softBmp.recycle()
+                            val baos = java.io.ByteArrayOutputStream()
+                            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, baos)
+                            scaled.recycle()
+                            val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+                            cont.resumeWith(Result.success(b64))
+                        } catch (e: Exception) {
+                            NovaLogger.log("VISION", "Encode error: ${e.message}")
+                            cont.resumeWith(Result.success(null))
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        NovaLogger.log("VISION", "Screenshot failed code=$errorCode")
+                        cont.resumeWith(Result.success(null))
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            NovaLogger.log("VISION", "takeScreenshot error: ${e.message}")
+            cont.resumeWith(Result.success(null))
         }
     }
 }

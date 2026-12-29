@@ -12,25 +12,12 @@ import java.util.concurrent.TimeUnit
 
 object NovaBrain {
 
-    private const val GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
     private const val GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 
-    // Gemini Flash priority list (latest stable first)
-    private val geminiModelsList = listOf(
-        "gemini-3.8-flash",
-        "gemini-3.6-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-2.5-flash"
-    )
-
-    // Groq fallback models (dynamic /models lookup se active models pehle fetch honge)
-    private val groqModelsList = listOf(
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant"
-    )
+    // Single fixed model (no switching)
+    private const val SINGLE_MODEL = "gemini-3.8-flash"
 
     var apiKey: String = ""
-    private var cachedWorkingModel: String? = null
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -41,7 +28,8 @@ object NovaBrain {
     suspend fun decideNextAction(
         userGoal: String,
         screenElements: String,
-        stepHistory: List<String> = emptyList()
+        stepHistory: List<String> = emptyList(),
+        screenshotBase64: String? = null
     ): JSONObject = withContext(Dispatchers.IO) {
 
         val cleanKey = apiKey.trim()
@@ -83,22 +71,33 @@ object NovaBrain {
         """.trimIndent()
 
         val apiUrl = GEMINI_API_URL
-        val modelsToTry = cachedWorkingModel?.let { cached ->
-            listOf(cached) + geminiModelsList.filter { it != cached }
-        } ?: geminiModelsList
+        val modelsToTry = listOf(SINGLE_MODEL)
 
         val historyText = if (stepHistory.isEmpty()) "None" else stepHistory.joinToString("\n")
         val memoryText = NovaMemory.buildMemoryContext()
         val memoryBlock = if (memoryText.isNotEmpty()) "Memory:\n$memoryText\n\n" else ""
-        val userMessage = "${memoryBlock}User Goal: $userGoal\nPrevious Steps:\n$historyText\nCurrent Screen UI Elements:\n$screenElements"
+        val userText = "${memoryBlock}User Goal: $userGoal\nPrevious Steps:\n$historyText\nCurrent Screen UI Elements:\n$screenElements"
         var lastErrorMsg = "Unknown error"
+
+        val userContent: Any = if (!screenshotBase64.isNullOrEmpty()) {
+            JSONArray().apply {
+                put(JSONObject().put("type", "text").put("text", userText))
+                put(
+                    JSONObject()
+                        .put("type", "image_url")
+                        .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$screenshotBase64"))
+                )
+            }
+        } else {
+            userText
+        }
 
         for (modelName in modelsToTry) {
             val jsonBody = JSONObject().apply {
                 put("model", modelName)
                 put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", systemPrompt))
-                    put(JSONObject().put("role", "user").put("content", userMessage))
+                    put(JSONObject().put("role", "user").put("content", userContent))
                 })
                 put("temperature", 0.2)
             }
@@ -124,9 +123,8 @@ object NovaBrain {
                     }
 
                     val responseJson = JSONObject(bodyStr)
-                    cachedWorkingModel = modelName
                     val actualModelUsed = responseJson.optString("model", modelName)
-                    NovaLogger.log("AI", "OK model=$actualModelUsed")
+                    NovaLogger.log("AI", "OK model=$actualModelUsed vision=${!screenshotBase64.isNullOrEmpty()}")
 
                     val rawContent = responseJson
                         .getJSONArray("choices")
