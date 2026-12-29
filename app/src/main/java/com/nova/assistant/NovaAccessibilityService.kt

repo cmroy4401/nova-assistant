@@ -45,8 +45,8 @@ class NovaAccessibilityService : AccessibilityService() {
             onStatusUpdate?.invoke("👑 Nova Active")
         }
 
-        // Rule 4: Game khulne ke baad andar control band
-        if (SafetyGuard.isGameApp(pkgName)) {
+        // Rule 4: Koi bhi Game khulne ke baad andar control band
+        if (SafetyGuard.isGameApp(this, pkgName)) {
             isTaskRunning = false
             return
         }
