@@ -1,33 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://android.com">
 
-    <!-- Mic: tumhari awaaz sunne ke liye -->
+    <!-- 1. Mic aur Audio: Hey Nova aur poora voice control -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Floating orb: dusre apps ke upar logo ghumane ke liye -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- 2. Floating Orb: Har app ke upar Royal Gold Logo ghumane ke liye -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Notification dikhane ke liye -->
+
+    <!-- 3. Notifications: Status aur band karne ke button ke liye -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Naam se call/message: contact dhoondhne ke liye -->
+
+    <!-- 4. Phone Calls, Contacts aur SMS: Call uthana/kaatna, message bhejna -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <!-- Call uthana/kaatna baad me kaam aayega -->
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
-    <!-- Pakka time par alarm bajane ke liye -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+
+    <!-- 5. Files aur Documents: Form bharne aur document attach karne ke liye -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+
+    <!-- 6. Alarm, Vibration, Camera aur System Controls -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Awaaz wali service background me chalane ke liye -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- 7. Background Services: Bina ruke background me chalne ke liye -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <!-- Free AI + search ke liye internet -->
-    <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Dusre apps ko dekh/khol paye iske liye -->
+    <!-- 8. Internet aur Network: FreeAI Qwen dimag aur search ke liye -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+
+    <!-- 9. Universal App Access: Phone ke SAARE installed apps dekhne aur kholne ke liye -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <queries>
-        <package android:name="com.supercell.clashofclans" />
-        <package android:name="com.whatsapp" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
         </intent>
@@ -38,7 +60,8 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:requestLegacyExternalStorage="true">
 
         <activity
             android:name=".MainActivity"
@@ -62,10 +85,15 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- Background me "Hey Nova" aur Floating Orb chalane wali service -->
+        <!-- Background me "Hey Nova" aur voice chalane wali service -->
         <service
             android:name=".NovaForegroundService"
             android:foregroundServiceType="microphone|specialUse"
+            android:exported="false" />
+
+        <!-- Screen ke upar Royal Gold Floating Logo ghumane wali service -->
+        <service
+            android:name=".FloatingOrbService"
             android:exported="false" />
 
     </application>
