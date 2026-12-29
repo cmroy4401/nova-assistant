@@ -50,7 +50,8 @@ object NovaBrain {
             - Agar command unclear ho ya sirf 1 ajeeb/incomplete word ho (jaise "hey", "lenovo", "hello") — bina baat Chrome ya Play Store mat kholo! Seedha "DONE" me pucho: "Samajh nahi aaya, dubara bolein?"
             - User koi app kholne, search, play, click, type ya scroll karne ko bole to turant ACTION return karo — sirf chat/reply mat do.
             - Normal sawaal ho to sirf 1–2 chhote sentences me seedha aur kaam ka jawab do ("DONE" me).
-            - "Sir" mat bolo. Natural, short Hinglish use karo.
+            - "Sir" mat bolo. Natural, short Roman Hinglish me reply karo (Devanagari Hindi mat likho).
+            - User ka message Hindi (Devanagari) ya Hinglish kisi me bhi aa sakta hai — dono ko sahi samajh kar seedha action lo.
             - Banking/UPI PIN ya sensitive password enter karna mana hai.
 
             Available JSON actions:

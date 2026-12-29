@@ -90,7 +90,13 @@ class NovaAccessibilityService : AccessibilityService() {
 
             while (isTaskRunning && !isGreyLocked && stepCount < maxSteps) {
                 stepCount++
-                val root = rootInActiveWindow
+                var root = getBestRootNode()
+                var retries = 0
+                while (root == null && retries < 3 && isTaskRunning && !isGreyLocked) {
+                    retries++
+                    delay(600)
+                    root = getBestRootNode()
+                }
                 val screenData = if (root != null) extractScreenElementsWithBounds(root) else "Empty screen"
 
                 val decision: JSONObject = NovaBrain.decideNextAction(userGoal, screenData, stepHistory)
@@ -251,19 +257,41 @@ class NovaAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun getBestRootNode(): AccessibilityNodeInfo? {
+        val active = rootInActiveWindow
+        if (active != null && active.packageName?.toString() != packageName) {
+            return active
+        }
+        val winList = windows ?: return active
+        for (win in winList) {
+            val r = win.root ?: continue
+            val pkg = r.packageName?.toString() ?: continue
+            if (pkg != packageName && pkg != "com.android.systemui") {
+                return r
+            }
+        }
+        return active
+    }
+
     private fun extractScreenElementsWithBounds(root: AccessibilityNodeInfo): String {
         val sb = StringBuilder()
+        val activePkg = root.packageName?.toString() ?: "unknown"
+        sb.append("Active App: $activePkg\n")
         traverseElements(root, sb)
-        return sb.toString().take(3500)
+        return sb.toString().take(6000)
     }
 
     private fun traverseElements(node: AccessibilityNodeInfo?, sb: StringBuilder) {
-        if (node == null) return
-        val text = node.text?.toString() ?: node.contentDescription?.toString() ?: ""
-        if (text.isNotBlank() || node.isClickable || node.isEditable) {
+        if (node == null || sb.length >= 6000) return
+        val text = node.text?.toString()?.trim()
+            ?: node.contentDescription?.toString()?.trim()
+            ?: node.hintText?.toString()?.trim()
+            ?: ""
+        if (text.isNotBlank() || node.isEditable) {
             val rect = Rect()
             node.getBoundsInScreen(rect)
-            sb.append("[text=\"$text\", click=${node.isClickable}, edit=${node.isEditable}, x=${rect.centerX()}, y=${rect.centerY()}]\n")
+            val safeText = text.replace("\n", " ").take(80)
+            sb.append("[text=\"$safeText\", click=${node.isClickable}, edit=${node.isEditable}, x=${rect.centerX()}, y=${rect.centerY()}]\n")
         }
         for (i in 0 until node.childCount) {
             traverseElements(node.getChild(i), sb)
