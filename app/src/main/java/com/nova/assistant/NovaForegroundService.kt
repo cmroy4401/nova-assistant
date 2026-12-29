@@ -231,8 +231,15 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
                     return
                 }
 
+                if (spokenText.length < 2) {
+                    FloatingOrbService.notifyStateChanged()
+                    if (isRunning) scheduleRestartListening(350)
+                    return
+                }
+
                 val wakeWords = listOf(
-                    "hey nova", "हे नोवा", "hey lenovo", "le nova", "lenovo",
+                    "hey nova", "हे नोवा", "हे नवा", "हेलो नया", "हेलो नोवा",
+                    "hey lenovo", "le nova", "lenovo", "noba", "नोबा",
                     "nova", "नोवा", "nava", "noah", "noha"
                 )
                 val matchedWake = wakeWords.firstOrNull { spokenText.contains(it) }
