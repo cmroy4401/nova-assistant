@@ -39,12 +39,18 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     private var isAwakeForCommand = false
     private var followUpUntilMs = 0L
     private var hasAnnouncedOnline = false
+    private var isTtsSpeaking = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun forceListenNow() {
         mainHandler.post {
             if (NovaAccessibilityService.isGreyLocked) return@post
+            try {
+                tts?.stop()
+            } catch (_: Exception) {}
+            isTtsSpeaking = false
             isAwakeForCommand = true
+            followUpUntilMs = System.currentTimeMillis() + 20_000L
             FloatingOrbService.isListeningNow = true
             FloatingOrbService.updateBubble("Listening...")
             try {
@@ -69,6 +75,7 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
             mainHandler.post {
                 if (locked) {
                     isAwakeForCommand = false
+                    followUpUntilMs = 0L
                     FloatingOrbService.isListeningNow = false
                     FloatingOrbService.updateBubble("")
                     try {
@@ -95,24 +102,44 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
             tts?.language = Locale("hi", "IN")
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
+                    isTtsSpeaking = true
                     FloatingOrbService.isSpeakingNow = true
                     FloatingOrbService.notifyStateChanged()
+                    mainHandler.post {
+                        try {
+                            speechRecognizer?.cancel()
+                        } catch (_: Exception) {}
+                    }
                 }
                 override fun onDone(utteranceId: String?) {
+                    isTtsSpeaking = false
                     FloatingOrbService.isSpeakingNow = false
                     FloatingOrbService.notifyStateChanged()
+                    if (isRunning && !NovaAccessibilityService.isGreyLocked && !NovaAccessibilityService.isTaskRunning) {
+                        scheduleRestartListening(800)
+                    }
                 }
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
+                    isTtsSpeaking = false
                     FloatingOrbService.isSpeakingNow = false
                     FloatingOrbService.notifyStateChanged()
+                    if (isRunning && !NovaAccessibilityService.isGreyLocked && !NovaAccessibilityService.isTaskRunning) {
+                        scheduleRestartListening(800)
+                    }
                 }
             })
         }
     }
 
     fun speak(text: String) {
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nova_reply")
+        if (text.isBlank()) return
+        isTtsSpeaking = true
+        mainHandler.removeCallbacksAndMessages(null)
+        try {
+            speechRecognizer?.cancel()
+        } catch (_: Exception) {}
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nova_reply_${System.currentTimeMillis()}")
     }
 
     private fun initSpeechRecognizer() {
@@ -165,6 +192,9 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
 
             override fun onResults(results: Bundle?) {
                 FloatingOrbService.isListeningNow = false
+                if (isTtsSpeaking) {
+                    return
+                }
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val spokenText = matches?.firstOrNull()?.lowercase()?.trim() ?: ""
 
@@ -240,10 +270,10 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     private fun scheduleRestartListening(delayMs: Long) {
         mainHandler.removeCallbacksAndMessages(null)
         mainHandler.postDelayed({
-            if (isRunning && !NovaAccessibilityService.isGreyLocked && !NovaAccessibilityService.isTaskRunning) {
+            if (isRunning && !isTtsSpeaking && !NovaAccessibilityService.isGreyLocked && !NovaAccessibilityService.isTaskRunning) {
                 startListening()
             } else if (isRunning) {
-                scheduleRestartListening(1500)
+                scheduleRestartListening(1200)
             }
         }, delayMs)
     }
@@ -254,26 +284,27 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
             speak("Theek hai")
             FloatingOrbService.updateBubble(command)
             service.executeUserGoal(command) { reply ->
-                speak(reply)
                 onVoiceCommandReceived?.invoke(command, reply)
                 isAwakeForCommand = true
                 followUpUntilMs = System.currentTimeMillis() + 20_000L
-                scheduleRestartListening(1000)
+                speak(reply)
             }
         } else {
             isAwakeForCommand = false
+            followUpUntilMs = 0L
             FloatingOrbService.isListeningNow = false
             FloatingOrbService.updateBubble("")
             speak("Pehle Nova ki Accessibility permission on karein.")
-            scheduleRestartListening(1500)
         }
     }
 
     private fun startListening() {
+        if (isTtsSpeaking) return
         try {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             }
             speechRecognizer?.startListening(intent)
