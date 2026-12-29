@@ -12,10 +12,10 @@ import java.util.concurrent.TimeUnit
 
 object NovaBrain {
 
-    private const val FREEAI_API_URL = "https://www.freeai.com/api/v1/chat/completions"
+    private const val FREEAI_API_URL = "https://freeai.com"
 
-    // Pehle Qwen model try karega, agar 400 aaye to turant FreeAI ke auto/chat:free par chala jayega
-    private val qwenAndFallbackModels = listOf(
+    // Pehle Qwen try karega, 400 aane par auto/chat:free par fallback karega
+    private val modelsList = listOf(
         "qwen/qwen3.5-flash:free",
         "qwen/qwen3-vl-plus:free",
         "auto/chat:free"
@@ -37,30 +37,31 @@ object NovaBrain {
         if (cleanKey.isEmpty()) {
             return@withContext JSONObject()
                 .put("action", "ERROR")
-                .put("reply", "⚠️ Pehle upar FreeAI API Key daalkar Save dabayein.")
+                .put("reply", "⚠️ Pehle upar ⚙ Settings me jaakar FreeAI API Key save karein.")
         }
 
         val systemPrompt = """
-            Tum Nova ho, ek autonomous Android phone agent. Tumhe user ka goal pura karne ke liye mobile screen chalani hai.
+            Tum Nova ho, ek autonomous Android phone agent (bilkul Jarvis jaisa). Tumhe user ka goal pura karne ke liye mobile screen chalani hai.
             Screen par dikh rahe buttons aur text ko padho aur sirf VALID JSON me agla ek step batao.
             
             Available actions:
-            1. {"action": "CLICK", "text": "Button ka exact text", "x": 500, "y": 800, "reason": "Kyu click kar rahe ho"}
-            2. {"action": "TYPE", "text": "Jo likhna hai", "target": "Input box ka naam", "reason": "Kyu type kar rahe ho"}
-            3. {"action": "SCROLL_DOWN", "reason": "Niche dekhne ke liye"}
-            4. {"action": "OPEN_APP", "package": "com.android.chrome", "reason": "App kholne ke liye"}
-            5. {"action": "DONE", "reply": "Hinglish me user ko batao ki kaam pura ho gaya ya normal sawal ka jawab do"}
+            1. {"action": "CLICK", "text": "Button ka exact text", "x": 500, "y": 800, "status": "Chhota status Hinglish me (jaise: Play button daba raha hoon...)"}
+            2. {"action": "TYPE", "text": "Jo likhna hai", "status": "Type kar raha hoon..."}
+            3. {"action": "SCROLL_DOWN", "status": "Niche scroll kar raha hoon..."}
+            4. {"action": "BACK", "status": "Ad ya galat page se wapas aa raha hoon..."}
+            5. {"action": "OPEN_APP", "package": "com.android.chrome", "status": "Chrome khol raha hoon..."}
+            6. {"action": "DONE", "reply": "Hinglish me user ko batao ki kaam pura ho gaya ya normal sawal ka jawab do"}
             
             Rules:
-            - Agar koi Ad popup dikhe to 'Skip' ya 'Close' par CLICK karo.
+            - Agar koi Ad popup, VPN page ya galat redirect khul jaye to turant "BACK" ya 'Skip/Close' par "CLICK" karo.
             - Agar user ne sirf normal baat puchi hai (jaise hello ya koi sawal), to seedha "DONE" action ke "reply" me jawab do.
-            - Sirf JSON return karo, koi extra text nahi.
+            - Sirf VALID JSON return karo, koi extra text nahi.
         """.trimIndent()
 
         val userMessage = "User Goal: $userGoal\nCurrent Screen UI Elements:\n$screenElements"
         var lastErrorMsg = "Unknown error"
 
-        for (modelName in qwenAndFallbackModels) {
+        for (modelName in modelsList) {
             val jsonBody = JSONObject().apply {
                 put("model", modelName)
                 put("messages", JSONArray().apply {
@@ -81,7 +82,7 @@ object NovaBrain {
                 client.newCall(request).execute().use { response ->
                     val bodyStr = response.body?.string() ?: "{}"
                     if (!response.isSuccessful) {
-                        lastErrorMsg = "Error ${response.code} ($modelName): $bodyStr"
+                        lastErrorMsg = "Error ${response.code} ($modelName)"
                         return@use
                     }
 
@@ -95,7 +96,6 @@ object NovaBrain {
                         .getString("content")
                         .trim()
 
-                    // JSON extract karna chahe AI ne extra text likha ho
                     val startIdx = rawContent.indexOf("{")
                     val endIdx = rawContent.lastIndexOf("}")
                     val jsonStr = if (startIdx != -1 && endIdx != -1 && endIdx > startIdx) {
@@ -112,12 +112,12 @@ object NovaBrain {
                     return@withContext actionJson
                 }
             } catch (e: Exception) {
-                lastErrorMsg = "Network/Parse Error: ${e.message}"
+                lastErrorMsg = "Network Error: ${e.message}"
             }
         }
 
         return@withContext JSONObject()
             .put("action", "ERROR")
-            .put("reply", lastErrorMsg.take(200))
+            .put("reply", lastErrorMsg)
     }
 }
