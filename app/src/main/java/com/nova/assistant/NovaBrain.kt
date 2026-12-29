@@ -12,10 +12,9 @@ import java.util.concurrent.TimeUnit
 
 object NovaBrain {
 
-    private const val FREEAI_API_URL = "https://freeai.com"
+    private const val FREEAI_API_URL = "https://www.freeai.com/api/v1/chat/completions"
     private const val QWEN_MODEL = "qwen/qwen3-vl-plus:free"
 
-    // Yahan apni FreeAI.com wali API Key daalein
     var apiKey: String = "YOUR_FREEAI_API_KEY"
 
     private val client = OkHttpClient.Builder()
@@ -75,7 +74,10 @@ object NovaBrain {
                         .put("action", "ERROR")
                         .put("reply", "FreeAI Error: ${response.code}")
                 }
-                val content = JSONObject(bodyStr)
+                val responseJson = JSONObject(bodyStr)
+                val actualModelUsed = responseJson.optString("model", QWEN_MODEL)
+
+                val content = responseJson
                     .getJSONArray("choices")
                     .getJSONObject(0)
                     .getJSONObject("message")
@@ -85,7 +87,12 @@ object NovaBrain {
                     .removeSuffix("```")
                     .trim()
 
-                return@withContext JSONObject(content)
+                val actionJson = JSONObject(content)
+                if (actionJson.optString("action") == "DONE") {
+                    val originalReply = actionJson.optString("reply", "Kaam pura ho gaya.")
+                    actionJson.put("reply", "$originalReply\n\n⚡ Model: $actualModelUsed")
+                }
+                return@withContext actionJson
             }
         } catch (e: Exception) {
             return@withContext JSONObject()
