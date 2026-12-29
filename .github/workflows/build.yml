@@ -40,7 +40,9 @@ jobs:
         run: |
           gradle assembleRelease --stacktrace
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > nova.keystore
+            printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > nova.keystore
+            echo "Decoded keystore size:"
+            ls -la nova.keystore
             KS_PASS="$KEYSTORE_PASSWORD"
             K_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
             ALIAS="${KEY_ALIAS:-nova}"
