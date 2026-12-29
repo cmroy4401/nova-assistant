@@ -1,45 +1,52 @@
 package com.nova.assistant
 
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+
 object SafetyGuard {
 
-    // 1. Banking aur UPI apps ki list (khulte hi Nova Grey Lock ho jayega)
-    private val bankingPackages = setOf(
-        "com.phonepe.app",
-        "com.google.android.apps.nbu.paisa.user",
-        "net.one97.paytm",
-        "in.org.npci.upiapp",
-        "com.sbi.lotusintouch",
-        "com.csam.icici.bank.imobile",
-        "com.snapwork.hdfc",
-        "com.axis.mobile",
-        "com.kotak.mobile.banking",
-        "com.dreamplug.androidapp"
+    // Banking, UPI aur Finance keywords (kisi bhi bank/UPI app ko automatic pakdega)
+    private val bankingKeywords = listOf(
+        "upi", "paytm", "phonepe", "paisa", "bhim", "bank", "yono", "icici", "hdfc",
+        "axis", "kotak", "cred", "gpay", "wallet", "netbanking", "razorpay", "mobikwik"
     )
 
-    // 2. Games ki list (sirf khulenge, andar control nahi hoga)
-    private val gamePackages = setOf(
-        "com.supercell.clashofclans",
-        "com.pubg.imobile",
-        "com.dts.freefireth",
-        "com.dts.freefiremax"
-    )
-
-    // 3. Ad band karne wale common button texts
+    // Ad band karne wale common button texts
     val adCloseKeywords = listOf(
         "skip ad", "skip", "close", "close ad", "no thanks", "dismiss", "✕", "✖", "×"
     )
 
     fun isBankingOrSensitiveScreen(packageName: String, screenText: String): Boolean {
-        if (bankingPackages.contains(packageName.lowercase())) return true
+        val lowerPkg = packageName.lowercase()
         val lowerText = screenText.lowercase()
+
+        if (bankingKeywords.any { lowerPkg.contains(it) }) return true
+
         return lowerText.contains("enter upi pin") ||
                lowerText.contains("upi pin") ||
                lowerText.contains("netbanking") ||
                lowerText.contains("enter password") ||
-               lowerText.contains("cvv")
+               lowerText.contains("cvv") ||
+               lowerText.contains("debit card") ||
+               lowerText.contains("credit card")
     }
 
-    fun isGameApp(packageName: String): Boolean {
-        return gamePackages.contains(packageName.lowercase())
+    /**
+     * Android System se directly check karta hai ki khula hua app koi GAME hai ya nahi (chahe koi bhi game ho)
+     */
+    fun isGameApp(context: Context, packageName: String): Boolean {
+        return try {
+            val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                appInfo.category == ApplicationInfo.CATEGORY_GAME
+            } else {
+                @Suppress("DEPRECATION")
+                (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+            }
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
     }
 }
