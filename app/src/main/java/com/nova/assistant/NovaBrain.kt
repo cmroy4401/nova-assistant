@@ -12,7 +12,8 @@ import java.util.concurrent.TimeUnit
 
 object NovaBrain {
 
-    private const val FREEAI_API_URL = "https://freeai.com"
+    private const val FREEAI_API_URL = "https://www.freeai.com/api/v1/chat/completions"
+
 
     // Pehle Qwen try karega, 400 aane par auto/chat:free par fallback karega
     private val modelsList = listOf(
