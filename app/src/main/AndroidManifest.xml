@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Mic: tumhari awaaz sunne ke liye -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Floating orb: dusre apps ke upar logo ghumane ke liye -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Notification dikhane ke liye -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Naam se call/message: contact dhoondhne ke liye -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Call uthana/kaatna baad me kaam aayega -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <!-- Pakka time par alarm bajane ke liye -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Awaaz wali service background me chalane ke liye -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Free AI + search ke liye internet -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Dusre apps ko dekh/khol paye iske liye (jaise Clash of Clans) -->
+    <queries>
+        <package android:name="com.supercell.clashofclans" />
+        <package android:name="com.whatsapp" />
+    </queries>
+
+    <application
+        android:label="Nova"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:supportsRtl="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+    </application>
+</manifest>
