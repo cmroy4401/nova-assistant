@@ -83,7 +83,7 @@ class NovaAccessibilityService : AccessibilityService() {
         val lowerGoal = userGoal.lowercase().trim()
         val fastPkg = when {
             lowerGoal in listOf("youtube kholo", "open youtube", "यूट्यूब खोलो", "youtube") -> "com.google.android.youtube"
-            lowerGoal in listOf("chrome kholo", "open chrome", "क्रोम खोलो", "chrome") -> "com.android.chrome"
+            lowerGoal in listOf("chrome kholo", "google chrome kholo", "open chrome", "open google chrome", "क्रोम खोलो", "गूगल क्रोम खोलो", "chrome") -> "com.android.chrome"
             lowerGoal in listOf("whatsapp kholo", "open whatsapp", "व्हाट्सएप खोलो", "whatsapp") -> "com.whatsapp"
             lowerGoal in listOf("settings kholo", "open settings", "सेटिंग्स खोलो", "settings") -> "com.android.settings"
             lowerGoal in listOf("camera kholo", "open camera", "कैमरा खोलो", "camera") -> "com.android.camera2"

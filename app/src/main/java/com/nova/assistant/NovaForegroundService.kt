@@ -261,6 +261,12 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
                     return
                 }
 
+                val directActionKeywords = listOf(
+                    "kholo", "खोलो", "open ", "search", "सर्च", "chalao", "चलाओ",
+                    "play ", "scroll", "back", "home", "bhejo", "भेजो"
+                )
+                val isDirectCommand = directActionKeywords.any { spokenText.contains(it) }
+
                 if (matchedWake != null) {
                     var cleanCommand = spokenText
                     wakeWords.forEach { cleanCommand = cleanCommand.replace(it, "") }
@@ -275,12 +281,13 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
                         FloatingOrbService.notifyStateChanged()
                         speak("Ji, boliye?")
                     }
-                } else if (inFollowUpWindow && spokenText.isNotEmpty()) {
+                } else if ((inFollowUpWindow || isDirectCommand) && spokenText.isNotEmpty()) {
                     isAwakeForCommand = false
                     followUpUntilMs = 0L
                     FloatingOrbService.updateBubble(spokenText)
                     processCommand(spokenText)
                 } else {
+                    NovaLogger.log("MIC", "ignored (no wake word): '$spokenText'")
                     FloatingOrbService.notifyStateChanged()
                 }
 
