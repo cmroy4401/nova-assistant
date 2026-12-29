@@ -29,9 +29,16 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    defaultConfig {
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
 }
 
 dependencies {
+    implementation(files("libs/sherpa-onnx.aar"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
