@@ -13,6 +13,15 @@ import java.util.concurrent.TimeUnit
 object NovaBrain {
 
     private const val GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
+    private const val GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+
+    // Gemini Flash priority list (latest stable first)
+    private val geminiModelsList = listOf(
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash"
+    )
 
     // Groq fallback models (dynamic /models lookup se active models pehle fetch honge)
     private val groqModelsList = listOf(

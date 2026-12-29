@@ -402,12 +402,12 @@ class MainActivity : Activity() {
         }
 
         val label = TextView(this).apply {
-            text = "Groq API Key (gsk_...):"
+            text = "API Key (Gemini 'AIza...' ya Groq 'gsk_...'):"
             textSize = 13f
         }
 
         val keyBox = EditText(this).apply {
-            hint = "Apni Groq Key paste karein"
+            hint = "Apni Gemini ya Groq Key paste karein"
             setText(NovaBrain.apiKey)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
