@@ -1,0 +1,46 @@
+name: Build Nova APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code lena (checkout)
+        uses: actions/checkout@v4
+
+      - name: Java 17 lagana
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK lagana
+        uses: android-actions/setup-android@v3
+
+      - name: Android 34 install karna
+        run: |
+          yes | sdkmanager --licenses > /dev/null
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Gradle lagana
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Gradle wrapper banana
+        run: gradle wrapper --gradle-version 8.9 --distribution-type bin
+
+      - name: APK banana (debug)
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: APK upload karna (download ke liye)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nova-app
+          path: app/build/outputs/apk/debug/app-debug.apk
