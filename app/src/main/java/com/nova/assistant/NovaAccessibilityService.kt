@@ -80,12 +80,47 @@ class NovaAccessibilityService : AccessibilityService() {
             return
         }
 
+        val lowerGoal = userGoal.lowercase().trim()
+        val fastPkg = when {
+            lowerGoal in listOf("youtube kholo", "open youtube", "यूट्यूब खोलो", "youtube") -> "com.google.android.youtube"
+            lowerGoal in listOf("chrome kholo", "open chrome", "क्रोम खोलो", "chrome") -> "com.android.chrome"
+            lowerGoal in listOf("whatsapp kholo", "open whatsapp", "व्हाट्सएप खोलो", "whatsapp") -> "com.whatsapp"
+            lowerGoal in listOf("settings kholo", "open settings", "सेटिंग्स खोलो", "settings") -> "com.android.settings"
+            lowerGoal in listOf("camera kholo", "open camera", "कैमरा खोलो", "camera") -> "com.android.camera2"
+            lowerGoal in listOf("play store kholo", "open play store", "प्ले स्टोर खोलो", "play store") -> "com.android.vending"
+            else -> null
+        }
+        if (fastPkg != null) {
+            val launch = packageManager.getLaunchIntentForPackage(fastPkg)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launch)
+                val msg = "Khol diya!"
+                NovaLogger.log("FAST", "Opened $fastPkg instantly")
+                FloatingOrbService.showReplyCard(msg)
+                onFinished(msg)
+                return
+            }
+        }
+        if (lowerGoal == "home" || lowerGoal == "home screen" || lowerGoal == "होम") {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            onFinished("Home screen par aa gaya.")
+            return
+        }
+        if (lowerGoal == "back" || lowerGoal == "piche" || lowerGoal == "वापस") {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            onFinished("Back kar diya.")
+            return
+        }
+
         isTaskRunning = true
         FloatingOrbService.notifyStateChanged()
         serviceScope.launch {
             var stepCount = 0
             val maxSteps = 25
             var lastSpokenStatus = ""
+            var lastActionSig = ""
+            var repeatCount = 0
             val stepHistory = mutableListOf<String>()
 
             while (isTaskRunning && !isGreyLocked && stepCount < maxSteps) {
@@ -103,6 +138,17 @@ class NovaAccessibilityService : AccessibilityService() {
                 val decision: JSONObject = NovaBrain.decideNextAction(userGoal, screenData, stepHistory, screenshotB64)
                 val action = decision.optString("action", "DONE")
                 val stepStatus = decision.optString("status", "").trim()
+
+                val actionSig = "$action:${decision.optString("text", "")}:${decision.optString("package", "")}:${decision.optString("url", "")}"
+                if (actionSig == lastActionSig) {
+                    repeatCount++
+                    if (repeatCount >= 2) {
+                        stepHistory.add("WARNING: Same action repeated $repeatCount times. Try a different button, SCROLL_DOWN, or BACK.")
+                    }
+                } else {
+                    lastActionSig = actionSig
+                    repeatCount = 0
+                }
 
                 if (stepStatus.isNotEmpty() && action != "DONE" && action != "ERROR") {
                     FloatingOrbService.updateBubble(stepStatus)
@@ -140,10 +186,38 @@ class NovaAccessibilityService : AccessibilityService() {
                         stepHistory.add("$stepCount. SCROLL_DOWN")
                         delay(700)
                     }
+                    "SCROLL_UP" -> {
+                        val dm = resources.displayMetrics
+                        val cx = dm.widthPixels * 0.5f
+                        performSwipe(cx, dm.heightPixels * 0.25f, cx, dm.heightPixels * 0.75f)
+                        stepHistory.add("$stepCount. SCROLL_UP")
+                        delay(700)
+                    }
                     "BACK" -> {
                         performGlobalAction(GLOBAL_ACTION_BACK)
                         stepHistory.add("$stepCount. BACK")
                         delay(700)
+                    }
+                    "HOME" -> {
+                        performGlobalAction(GLOBAL_ACTION_HOME)
+                        stepHistory.add("$stepCount. HOME")
+                        delay(700)
+                    }
+                    "OPEN_URL" -> {
+                        val rawUrl = decision.optString("url", "").trim()
+                        if (rawUrl.isNotEmpty()) {
+                            val finalUrl = if (rawUrl.startsWith("http")) rawUrl else "https://$rawUrl"
+                            try {
+                                val viewIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(finalUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                startActivity(viewIntent)
+                                stepHistory.add("$stepCount. OPEN_URL $finalUrl")
+                            } catch (e: Exception) {
+                                NovaLogger.log("ACT", "OPEN_URL failed: ${e.message}")
+                            }
+                        }
+                        delay(1400)
                     }
                     "OPEN_APP" -> {
                         val pkg = decision.optString("package", "")

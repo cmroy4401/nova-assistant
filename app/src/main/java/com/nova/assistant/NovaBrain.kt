@@ -57,9 +57,12 @@ object NovaBrain {
             1. {"action": "CLICK", "text": "Button ka exact text", "x": 500, "y": 800, "status": "Tap kar raha hoon"}
             2. {"action": "TYPE", "text": "Jo likhna hai", "status": "Type kar raha hoon"}
             3. {"action": "SCROLL_DOWN", "status": "Niche scroll kar raha hoon"}
-            4. {"action": "BACK", "status": "Wapas ja raha hoon"}
-            5. {"action": "OPEN_APP", "package": "com.google.android.youtube", "status": "YouTube khol raha hoon"}
-            6. {"action": "DONE", "reply": "1–2 line me direct Hinglish jawab"}
+            4. {"action": "SCROLL_UP", "status": "Upar scroll kar raha hoon"}
+            5. {"action": "BACK", "status": "Wapas ja raha hoon"}
+            6. {"action": "HOME", "status": "Home screen par ja raha hoon"}
+            7. {"action": "OPEN_APP", "package": "com.google.android.youtube", "status": "YouTube khol raha hoon"}
+            8. {"action": "OPEN_URL", "url": "https://www.google.com/search?q=example", "status": "Page khol raha hoon"}
+            9. {"action": "DONE", "reply": "1–2 line me direct Hinglish jawab"}
 
             Common packages:
             - YouTube: com.google.android.youtube
