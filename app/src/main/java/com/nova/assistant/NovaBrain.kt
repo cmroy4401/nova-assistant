@@ -47,7 +47,7 @@ object NovaBrain {
         if (cleanKey.isEmpty()) {
             return@withContext JSONObject()
                 .put("action", "ERROR")
-                .put("reply", "⚠️ Pehle upar ⚙ Settings me jaakar Groq API Key save karein.")
+                .put("reply", "⚠️ Pehle upar ⚙ Settings me jaakar Gemini API Key save karein.")
         }
 
         val systemPrompt = """
@@ -80,8 +80,8 @@ object NovaBrain {
             - Play Store: com.android.vending
         """.trimIndent()
 
-        val apiUrl = GROQ_API_URL
-        val modelsToTry = fetchActiveGroqModels(cleanKey).ifEmpty { groqModelsList }
+        val apiUrl = GEMINI_API_URL
+        val modelsToTry = geminiModelsList
 
         val historyText = if (stepHistory.isEmpty()) "None" else stepHistory.joinToString("\n")
         val memoryText = NovaMemory.buildMemoryContext()

@@ -59,14 +59,14 @@ class MainActivity : Activity() {
         val accessOn = NovaAccessibilityService.instance != null
 
         if (hasKey) {
-            subtitleText.text = "● Groq Ready"
+            subtitleText.text = "● Gemini Ready"
             subtitleText.setTextColor(Color.parseColor("#F5B942"))
         } else {
-            subtitleText.text = "⚠ Groq Key set karein"
+            subtitleText.text = "⚠ Gemini Key set karein"
             subtitleText.setTextColor(Color.parseColor("#FB923C"))
         }
 
-        styleStatusPill(groqPill, "Groq", hasKey, "#F5B942")
+        styleStatusPill(groqPill, "Gemini", hasKey, "#F5B942")
         styleStatusPill(micPill, if (micOn) "Mic On" else "Mic Off", micOn, "#34D399")
         styleStatusPill(accessPill, if (accessOn) "Access On" else "Access Off", accessOn, "#34D399")
     }
@@ -402,12 +402,12 @@ class MainActivity : Activity() {
         }
 
         val label = TextView(this).apply {
-            text = "API Key (Gemini 'AIza...' ya Groq 'gsk_...'):"
+            text = "Gemini API Key (Google AI Studio):"
             textSize = 13f
         }
 
         val keyBox = EditText(this).apply {
-            hint = "Apni Gemini ya Groq Key paste karein"
+            hint = "Apni Gemini Key paste karein"
             setText(NovaBrain.apiKey)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
