@@ -37,6 +37,7 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var isAwakeForCommand = false
+    private var followUpUntilMs = 0L
     private var hasAnnouncedOnline = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -182,8 +183,20 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
                     return
                 }
 
+                val isStopFollowUp = spokenText == "bas" || spokenText == "बस" ||
+                    spokenText == "ok bas" || spokenText == "ruko" || spokenText == "chup"
+                if (isStopFollowUp && (isAwakeForCommand || System.currentTimeMillis() < followUpUntilMs)) {
+                    isAwakeForCommand = false
+                    followUpUntilMs = 0L
+                    FloatingOrbService.updateBubble("")
+                    speak("Theek hai.")
+                    if (isRunning) scheduleRestartListening(500)
+                    return
+                }
+
                 val wakeWords = listOf("hey nova", "हे नोवा", "nova", "नोवा", "nava", "noah", "noha")
                 val matchedWake = wakeWords.firstOrNull { spokenText.contains(it) }
+                val inFollowUpWindow = isAwakeForCommand || System.currentTimeMillis() < followUpUntilMs
 
                 if (matchedWake != null) {
                     var cleanCommand = spokenText
@@ -194,12 +207,14 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
                         processCommand(cleanCommand)
                     } else {
                         isAwakeForCommand = true
+                        followUpUntilMs = System.currentTimeMillis() + 20_000L
                         FloatingOrbService.isListeningNow = true
                         FloatingOrbService.notifyStateChanged()
                         speak("Ji, boliye?")
                     }
-                } else if (isAwakeForCommand && spokenText.isNotEmpty()) {
+                } else if (inFollowUpWindow && spokenText.isNotEmpty()) {
                     isAwakeForCommand = false
+                    followUpUntilMs = 0L
                     FloatingOrbService.updateBubble(spokenText)
                     processCommand(spokenText)
                 } else {
@@ -241,6 +256,8 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
             service.executeUserGoal(command) { reply ->
                 speak(reply)
                 onVoiceCommandReceived?.invoke(command, reply)
+                isAwakeForCommand = true
+                followUpUntilMs = System.currentTimeMillis() + 20_000L
                 scheduleRestartListening(1000)
             }
         } else {
