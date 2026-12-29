@@ -106,10 +106,15 @@ class NovaAccessibilityService : AccessibilityService() {
                         }
                         delay(1500)
                     }
-                    "SCROLL_DOWN" -> {
+                                        "SCROLL_DOWN" -> {
                         performSwipe(500f, 1500f, 500f, 500f)
                         delay(1500)
                     }
+                    "BACK" -> {
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                        delay(1500)
+                    }
+
                     "OPEN_APP" -> {
                         val pkg = decision.optString("package", "")
                         val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
