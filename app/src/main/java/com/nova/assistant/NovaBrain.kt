@@ -13,9 +13,15 @@ import java.util.concurrent.TimeUnit
 object NovaBrain {
 
     private const val FREEAI_API_URL = "https://www.freeai.com/api/v1/chat/completions"
-    private const val QWEN_MODEL = "qwen/qwen3-vl-plus:free"
 
-    var apiKey: String = "YOUR_FREEAI_API_KEY"
+    // Pehle Qwen model try karega, agar 400 aaye to turant FreeAI ke auto/chat:free par chala jayega
+    private val qwenAndFallbackModels = listOf(
+        "qwen/qwen3.5-flash:free",
+        "qwen/qwen3-vl-plus:free",
+        "auto/chat:free"
+    )
+
+    var apiKey: String = ""
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -26,6 +32,13 @@ object NovaBrain {
         userGoal: String,
         screenElements: String
     ): JSONObject = withContext(Dispatchers.IO) {
+
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) {
+            return@withContext JSONObject()
+                .put("action", "ERROR")
+                .put("reply", "⚠️ Pehle upar FreeAI API Key daalkar Save dabayein.")
+        }
 
         val systemPrompt = """
             Tum Nova ho, ek autonomous Android phone agent. Tumhe user ka goal pura karne ke liye mobile screen chalani hai.
@@ -40,64 +53,71 @@ object NovaBrain {
             
             Rules:
             - Agar koi Ad popup dikhe to 'Skip' ya 'Close' par CLICK karo.
-            - Agar user ne sirf normal baat puchi hai (screen chalane ki zaroorat nahi), to seedha "DONE" action ke "reply" me jawab do.
+            - Agar user ne sirf normal baat puchi hai (jaise hello ya koi sawal), to seedha "DONE" action ke "reply" me jawab do.
             - Sirf JSON return karo, koi extra text nahi.
         """.trimIndent()
 
-        val userMessage = """
-            User Goal: $userGoal
-            Current Screen UI Elements:
-            $screenElements
-        """.trimIndent()
+        val userMessage = "User Goal: $userGoal\nCurrent Screen UI Elements:\n$screenElements"
+        var lastErrorMsg = "Unknown error"
 
-        val jsonBody = JSONObject().apply {
-            put("model", QWEN_MODEL)
-            put("messages", JSONArray().apply {
-                put(JSONObject().put("role", "system").put("content", systemPrompt))
-                put(JSONObject().put("role", "user").put("content", userMessage))
-            })
-            put("temperature", 0.2)
-        }
-
-        val request = Request.Builder()
-            .url(FREEAI_API_URL)
-            .addHeader("Authorization", "Bearer $apiKey")
-            .addHeader("Content-Type", "application/json")
-            .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-
-        try {
-            client.newCall(request).execute().use { response ->
-                val bodyStr = response.body?.string() ?: "{}"
-                if (!response.isSuccessful) {
-                    return@withContext JSONObject()
-                        .put("action", "ERROR")
-                        .put("reply", "FreeAI Error: ${response.code}")
-                }
-                val responseJson = JSONObject(bodyStr)
-                val actualModelUsed = responseJson.optString("model", QWEN_MODEL)
-
-                val content = responseJson
-                    .getJSONArray("choices")
-                    .getJSONObject(0)
-                    .getJSONObject("message")
-                    .getString("content")
-                    .trim()
-                    .removePrefix("```json")
-                    .removeSuffix("```")
-                    .trim()
-
-                val actionJson = JSONObject(content)
-                if (actionJson.optString("action") == "DONE") {
-                    val originalReply = actionJson.optString("reply", "Kaam pura ho gaya.")
-                    actionJson.put("reply", "$originalReply\n\n⚡ Model: $actualModelUsed")
-                }
-                return@withContext actionJson
+        for (modelName in qwenAndFallbackModels) {
+            val jsonBody = JSONObject().apply {
+                put("model", modelName)
+                put("messages", JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", systemPrompt))
+                    put(JSONObject().put("role", "user").put("content", userMessage))
+                })
+                put("temperature", 0.2)
             }
-        } catch (e: Exception) {
-            return@withContext JSONObject()
-                .put("action", "ERROR")
-                .put("reply", "Network error: ${e.message}")
+
+            val request = Request.Builder()
+                .url(FREEAI_API_URL)
+                .addHeader("Authorization", "Bearer $cleanKey")
+                .addHeader("Content-Type", "application/json")
+                .post(jsonBody.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+
+            try {
+                client.newCall(request).execute().use { response ->
+                    val bodyStr = response.body?.string() ?: "{}"
+                    if (!response.isSuccessful) {
+                        lastErrorMsg = "Error ${response.code} ($modelName): $bodyStr"
+                        return@use
+                    }
+
+                    val responseJson = JSONObject(bodyStr)
+                    val actualModelUsed = responseJson.optString("model", modelName)
+
+                    val rawContent = responseJson
+                        .getJSONArray("choices")
+                        .getJSONObject(0)
+                        .getJSONObject("message")
+                        .getString("content")
+                        .trim()
+
+                    // JSON extract karna chahe AI ne extra text likha ho
+                    val startIdx = rawContent.indexOf("{")
+                    val endIdx = rawContent.lastIndexOf("}")
+                    val jsonStr = if (startIdx != -1 && endIdx != -1 && endIdx > startIdx) {
+                        rawContent.substring(startIdx, endIdx + 1)
+                    } else {
+                        """{"action":"DONE","reply":"${rawContent.replace("\"", "'")}"}"""
+                    }
+
+                    val actionJson = JSONObject(jsonStr)
+                    if (actionJson.optString("action") == "DONE") {
+                        val originalReply = actionJson.optString("reply", "Kaam pura ho gaya.")
+                        actionJson.put("reply", "$originalReply\n\n⚡ Model: $actualModelUsed")
+                    }
+                    return@withContext actionJson
+                }
+            } catch (e: Exception) {
+                lastErrorMsg = "Network/Parse Error: ${e.message}"
+            }
         }
+
+        return@withContext JSONObject()
+            .put("action", "ERROR")
+            .put("reply", lastErrorMsg.take(200))
     }
 }
