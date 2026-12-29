@@ -227,6 +227,7 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
         mainHandler.removeCallbacksAndMessages(null)
         speechRecognizer?.destroy()
         tts?.shutdown()
+        stopService(Intent(this, FloatingOrbService::class.java))
         super.onDestroy()
     }
 
