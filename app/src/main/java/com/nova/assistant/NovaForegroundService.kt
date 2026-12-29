@@ -8,7 +8,9 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -28,6 +30,7 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var isAwakeForCommand = false
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
@@ -36,7 +39,7 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
         startForeground(101, buildNotification("Nova sun raha hai — 'Hey Nova' bolein"))
         tts = TextToSpeech(this, this)
         initSpeechRecognizer()
-        startListening()
+        scheduleRestartListening(500)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -61,64 +64,95 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) return
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
         speechRecognizer?.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (isAwakeForCommand) {
+                    FloatingOrbService.isListeningNow = true
+                }
+            }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
+            override fun onEndOfSpeech() {
+                FloatingOrbService.isListeningNow = false
+            }
 
             override fun onError(error: Int) {
+                FloatingOrbService.isListeningNow = false
                 if (isRunning && !NovaAccessibilityService.isGreyLocked) {
-                    startListening()
+                    scheduleRestartListening(700)
                 }
             }
 
             override fun onResults(results: Bundle?) {
+                FloatingOrbService.isListeningNow = false
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val spokenText = matches?.firstOrNull()?.lowercase()?.trim() ?: ""
 
                 if (NovaAccessibilityService.isGreyLocked) {
-                    startListening()
+                    scheduleRestartListening(1500)
                     return
                 }
 
-                // Rule 2: Bolkar band karna
                 if (spokenText.contains("nova band ho jao") || spokenText.contains("stop nova")) {
                     speak("Theek hai, Nova band ho raha hai.")
                     stopSelf()
                     return
                 }
 
-                // Rule 6: Wake word "Hey Nova"
                 if (spokenText.contains("hey nova") || spokenText.contains("nova")) {
                     val cleanCommand = spokenText.replace("hey nova", "").replace("nova", "").trim()
                     if (cleanCommand.isNotEmpty()) {
+                        FloatingOrbService.currentBubbleText = cleanCommand
                         processCommand(cleanCommand)
                     } else {
                         isAwakeForCommand = true
+                        FloatingOrbService.isListeningNow = true
                         speak("Ji, boliye?")
                     }
                 } else if (isAwakeForCommand && spokenText.isNotEmpty()) {
                     isAwakeForCommand = false
+                    FloatingOrbService.currentBubbleText = spokenText
                     processCommand(spokenText)
                 }
 
-                if (isRunning) startListening()
+                if (isRunning) scheduleRestartListening(400)
             }
 
-            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (isAwakeForCommand) {
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!partial.isNullOrBlank()) {
+                        FloatingOrbService.currentBubbleText = partial
+                    }
+                }
+            }
+
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
+    }
+
+    private fun scheduleRestartListening(delayMs: Long) {
+        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.postDelayed({
+            if (isRunning && !NovaAccessibilityService.isGreyLocked && !NovaAccessibilityService.isTaskRunning) {
+                startListening()
+            } else if (isRunning) {
+                scheduleRestartListening(1500)
+            }
+        }, delayMs)
     }
 
     private fun processCommand(command: String) {
         val service = NovaAccessibilityService.instance
         if (service != null) {
             service.executeUserGoal(command) { reply ->
+                FloatingOrbService.currentBubbleText = ""
                 speak(reply)
                 onVoiceCommandReceived?.invoke(command, reply)
+                scheduleRestartListening(1000)
             }
         } else {
+            FloatingOrbService.currentBubbleText = ""
             speak("Pehle Nova ki Accessibility permission on karein.")
         }
     }
@@ -128,9 +162,11 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             }
             speechRecognizer?.startListening(intent)
         } catch (_: Exception) {
+            scheduleRestartListening(1500)
         }
     }
 
@@ -165,6 +201,7 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         isRunning = false
+        mainHandler.removeCallbacksAndMessages(null)
         speechRecognizer?.destroy()
         tts?.shutdown()
         super.onDestroy()
