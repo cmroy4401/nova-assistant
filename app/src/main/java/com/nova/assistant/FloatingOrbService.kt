@@ -11,21 +11,30 @@ import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
 class FloatingOrbService : Service() {
 
+    companion object {
+        var currentBubbleText: String = ""
+        var isListeningNow: Boolean = false
+    }
+
     private lateinit var windowManager: WindowManager
+    private lateinit var containerLayout: LinearLayout
     private lateinit var orbView: TextView
+    private lateinit var statusBubble: TextView
     private lateinit var params: WindowManager.LayoutParams
     private val handler = Handler(Looper.getMainLooper())
 
     private val statusChecker = object : Runnable {
         override fun run() {
-            updateOrbAppearance()
-            handler.postDelayed(this, 800)
+            updateOrbAndBubble()
+            handler.postDelayed(this, 500)
         }
     }
 
@@ -33,14 +42,43 @@ class FloatingOrbService : Service() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
+        containerLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
         orbView = TextView(this).apply {
             text = "👑"
             textSize = 24f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#0D1030"))
-            background = createOrbDrawable(isLocked = false)
+            background = createOrbDrawable(isLocked = false, isListening = false)
             elevation = 16f
+            layoutParams = LinearLayout.LayoutParams(145, 145)
         }
+
+        // Video jaisa live status bubble
+        statusBubble = TextView(this).apply {
+            text = ""
+            textSize = 13f
+            setTextColor(Color.parseColor("#0D1030"))
+            setPadding(24, 14, 24, 14)
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FFFDF5"))
+                cornerRadius = 36f
+                setStroke(3, Color.parseColor("#F5C542"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(14, 0, 0, 0)
+            }
+        }
+
+        containerLayout.addView(orbView)
+        containerLayout.addView(statusBubble)
 
         val layoutFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -50,42 +88,61 @@ class FloatingOrbService : Service() {
         }
 
         params = WindowManager.LayoutParams(
-            150,
-            150,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             layoutFlag,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 50
-            y = 300
+            x = 40
+            y = 280
         }
 
         setupDragAndTouch()
-        windowManager.addView(orbView, params)
+        windowManager.addView(containerLayout, params)
         handler.post(statusChecker)
     }
 
-    private fun createOrbDrawable(isLocked: Boolean): GradientDrawable {
+    private fun createOrbDrawable(isLocked: Boolean, isListening: Boolean): GradientDrawable {
         return GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            if (isLocked) {
-                setColor(Color.parseColor("#6E737B"))
-                setStroke(6, Color.parseColor("#B0B5BD"))
-            } else {
-                setColor(Color.parseColor("#F5C542"))
-                setStroke(6, Color.parseColor("#FFF0A5"))
+            when {
+                isLocked -> {
+                    setColor(Color.parseColor("#6E737B"))
+                    setStroke(6, Color.parseColor("#B0B5BD"))
+                }
+                isListening -> {
+                    setColor(Color.parseColor("#FFD700"))
+                    setStroke(10, Color.parseColor("#FF5252"))
+                }
+                else -> {
+                    setColor(Color.parseColor("#F5C542"))
+                    setStroke(6, Color.parseColor("#FFF0A5"))
+                }
             }
         }
     }
 
-    private fun updateOrbAppearance() {
+    private fun updateOrbAndBubble() {
         if (NovaAccessibilityService.isGreyLocked) {
             orbView.text = "🔒"
-            orbView.background = createOrbDrawable(isLocked = true)
+            orbView.background = createOrbDrawable(isLocked = true, isListening = false)
+            statusBubble.visibility = View.GONE
+            return
+        }
+
+        orbView.text = if (isListeningNow) "🎙️" else "👑"
+        orbView.background = createOrbDrawable(isLocked = false, isListening = isListeningNow)
+
+        if (currentBubbleText.isNotEmpty()) {
+            statusBubble.text = currentBubbleText
+            statusBubble.visibility = View.VISIBLE
+        } else if (isListeningNow) {
+            statusBubble.text = "Listening..."
+            statusBubble.visibility = View.VISIBLE
         } else {
-            orbView.text = "👑"
-            orbView.background = createOrbDrawable(isLocked = false)
+            statusBubble.visibility = View.GONE
         }
     }
 
@@ -107,7 +164,7 @@ class FloatingOrbService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     params.x = initialX + (event.rawX - initialTouchX).toInt()
                     params.y = initialY + (event.rawY - initialTouchY).toInt()
-                    windowManager.updateViewLayout(orbView, params)
+                    windowManager.updateViewLayout(containerLayout, params)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -131,8 +188,8 @@ class FloatingOrbService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(statusChecker)
-        if (::orbView.isInitialized) {
-            windowManager.removeView(orbView)
+        if (::containerLayout.isInitialized) {
+            windowManager.removeView(containerLayout)
         }
         super.onDestroy()
     }
