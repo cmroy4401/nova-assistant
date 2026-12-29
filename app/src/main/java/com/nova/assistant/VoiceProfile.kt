@@ -17,6 +17,21 @@ object VoiceProfile {
     private const val KEY_ZCR = "zcr"
     private const val KEY_RMS = "rms"
     private const val KEY_ONLY_MY_VOICE = "only_my_voice"
+    private const val KEY_EAGLE_ACCESS_KEY = "picovoice_access_key"
+
+    fun getEagleAccessKey(context: Context): String {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_EAGLE_ACCESS_KEY, "") ?: ""
+    }
+
+    fun setEagleAccessKey(context: Context, key: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString(KEY_EAGLE_ACCESS_KEY, key.trim()).apply()
+    }
+
+    fun isEagleKeyConfigured(context: Context): Boolean {
+        return getEagleAccessKey(context).isNotEmpty()
+    }
 
     fun isEnrolled(context: Context): Boolean {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -126,9 +141,10 @@ object VoiceProfile {
 
     fun getStatusSummary(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean(KEY_ENROLLED, false)) return "Not enrolled"
+        val eagleTag = if (isEagleKeyConfigured(context)) " | Eagle Key Set" else ""
+        if (!prefs.getBoolean(KEY_ENROLLED, false)) return "Not enrolled$eagleTag"
         val zcr = prefs.getFloat(KEY_ZCR, 0f)
         val rms = prefs.getFloat(KEY_RMS, 0f)
-        return "Enrolled (zcr=${"%.3f".format(abs(zcr))}, rms=${rms.toInt()})"
+        return "Enrolled (zcr=${"%.3f".format(abs(zcr))}, rms=${rms.toInt()})$eagleTag"
     }
 }

@@ -133,13 +133,20 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
     }
 
     fun speak(text: String) {
-        if (text.isBlank()) return
+        val cleanText = text
+            .replace(Regex("(?m)^.*Model:.*$"), "")
+            .replace("⚡", "")
+            .replace("🔒", "")
+            .replace("⚠️", "")
+            .replace("⚠", "")
+            .trim()
+        if (cleanText.isBlank()) return
         isTtsSpeaking = true
         mainHandler.removeCallbacksAndMessages(null)
         try {
             speechRecognizer?.cancel()
         } catch (_: Exception) {}
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nova_reply_${System.currentTimeMillis()}")
+        tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "nova_reply_${System.currentTimeMillis()}")
     }
 
     private fun initSpeechRecognizer() {
@@ -224,9 +231,22 @@ class NovaForegroundService : Service(), TextToSpeech.OnInitListener {
                     return
                 }
 
-                val wakeWords = listOf("hey nova", "हे नोवा", "nova", "नोवा", "nava", "noah", "noha")
+                val wakeWords = listOf(
+                    "hey nova", "हे नोवा", "hey lenovo", "le nova", "lenovo",
+                    "nova", "नोवा", "nava", "noah", "noha"
+                )
                 val matchedWake = wakeWords.firstOrNull { spokenText.contains(it) }
                 val inFollowUpWindow = isAwakeForCommand || System.currentTimeMillis() < followUpUntilMs
+
+                if (spokenText == "hey" || spokenText == "hi nova" || spokenText == "hello nova") {
+                    isAwakeForCommand = true
+                    followUpUntilMs = System.currentTimeMillis() + 20_000L
+                    FloatingOrbService.isListeningNow = true
+                    FloatingOrbService.notifyStateChanged()
+                    speak("Ji, boliye?")
+                    if (isRunning) scheduleRestartListening(400)
+                    return
+                }
 
                 if (matchedWake != null) {
                     var cleanCommand = spokenText

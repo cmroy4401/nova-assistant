@@ -451,6 +451,37 @@ class MainActivity : Activity() {
             }
         }
 
+        val waLabel = TextView(this).apply {
+            text = "WhatsApp Allowed Contact Name (blank = off):"
+            textSize = 12f
+            setPadding(0, dp(8), 0, dp(2))
+        }
+
+        val waSenderBox = EditText(this).apply {
+            hint = "Jaise: Adarsh"
+            setText(prefs.getString("whatsapp_sender", "") ?: "")
+        }
+
+        val notifAccessBtn = Button(this).apply {
+            text = "🔔 Notification Access (WhatsApp ke liye)"
+            isAllCaps = false
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
+
+        val eagleLabel = TextView(this).apply {
+            text = "Picovoice Eagle AccessKey (optional):"
+            textSize = 12f
+            setPadding(0, dp(8), 0, dp(2))
+        }
+
+        val eagleKeyBox = EditText(this).apply {
+            hint = "console.picovoice.ai key paste karein"
+            setText(VoiceProfile.getEagleAccessKey(this@MainActivity))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+
         val clearChatBtn = Button(this).apply {
             text = "🗑 Home / Chat & Memory Clear Karein"
             isAllCaps = false
@@ -466,6 +497,11 @@ class MainActivity : Activity() {
         dialogLayout.addView(label)
         dialogLayout.addView(keyBox)
         dialogLayout.addView(accessButton)
+        dialogLayout.addView(waLabel)
+        dialogLayout.addView(waSenderBox)
+        dialogLayout.addView(notifAccessBtn)
+        dialogLayout.addView(eagleLabel)
+        dialogLayout.addView(eagleKeyBox)
         dialogLayout.addView(voiceStatusText)
         dialogLayout.addView(voiceEnrollBtn)
         dialogLayout.addView(clearChatBtn)
@@ -475,10 +511,16 @@ class MainActivity : Activity() {
             .setView(dialogLayout)
             .setPositiveButton("Save") { _, _ ->
                 val newKey = keyBox.text.toString().trim()
-                prefs.edit().putString("freeai_key", newKey).apply()
+                val newWaSender = waSenderBox.text.toString().trim()
+                val newEagleKey = eagleKeyBox.text.toString().trim()
+                prefs.edit()
+                    .putString("freeai_key", newKey)
+                    .putString("whatsapp_sender", newWaSender)
+                    .apply()
                 NovaBrain.apiKey = newKey
+                VoiceProfile.setEagleAccessKey(this@MainActivity, newEagleKey)
                 updateLiveStatus()
-                Toast.makeText(this, "Groq API Key Saved!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Settings Saved!", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .show()
