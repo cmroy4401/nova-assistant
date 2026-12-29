@@ -208,6 +208,7 @@ class NovaAccessibilityService : AccessibilityService() {
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (focused != null && focused.isEditable) {
             focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
+            pressImeEnter(focused)
             return
         }
         findAndFillFirstEditable(root, arguments)
@@ -216,12 +217,20 @@ class NovaAccessibilityService : AccessibilityService() {
     private fun findAndFillFirstEditable(node: AccessibilityNodeInfo?, args: Bundle): Boolean {
         if (node == null) return false
         if (node.isEditable) {
-            return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            val ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+            if (ok) pressImeEnter(node)
+            return ok
         }
         for (i in 0 until node.childCount) {
             if (findAndFillFirstEditable(node.getChild(i), args)) return true
         }
         return false
+    }
+
+    private fun pressImeEnter(node: AccessibilityNodeInfo) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        }
     }
 
     fun performTap(x: Float, y: Float) {
