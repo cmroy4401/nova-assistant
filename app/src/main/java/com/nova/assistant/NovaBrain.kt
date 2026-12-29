@@ -47,7 +47,7 @@ object NovaBrain {
             Strict Rules:
             - Sirf VALID JSON return karo, koi extra text nahi.
             - "Main Nova hoon", "main ye kar sakta hoon" ya apne bare me explain KABHI mat karo (sirf jab user seedha "tum kaun ho" puche tabhi 1 line me batao).
-            - Agar command unclear ho ya sirf 1 ajeeb/incomplete word ho (jaise "hey", "lenovo", "hello") — bina baat Chrome ya Play Store mat kholo! Seedha "DONE" me pucho: "Samajh nahi aaya, dubara bolein?"
+            - Agar user kisi app ka naam bole ("यूट्यूब खोलो", "क्रोम खोलो", "व्हाट्सएप खोलो", "youtube kholo") to turant OPEN_APP action return karo.
             - User koi app kholne, search, play, click, type ya scroll karne ko bole to turant ACTION return karo — sirf chat/reply mat do.
             - Normal sawaal ho to sirf 1–2 chhote sentences me seedha aur kaam ka jawab do ("DONE" me).
             - "Sir" mat bolo. Natural, short Roman Hinglish me reply karo (Devanagari Hindi mat likho).
@@ -178,18 +178,17 @@ object NovaBrain {
                         found.add(id)
                     }
                 }
-                // Prefer llama / qwen / gpt-oss chat models first
+                // Always prefer qwen first (best Hindi/Hinglish understanding), then llama
                 val sorted = found.sortedBy { id ->
                     val l = id.lowercase()
                     when {
-                        l.contains("llama-3.3") -> 0
-                        l.contains("llama-3.1") -> 1
-                        l.contains("qwen") -> 2
-                        l.contains("gpt-oss") -> 3
-                        l.contains("llama") -> 4
-                        else -> 5
+                        l.contains("qwen") -> 0
+                        l.contains("llama-3.3") -> 1
+                        l.contains("llama-3.1") -> 2
+                        l.contains("llama") -> 3
+                        else -> 4
                     }
-                }.take(4)
+                }.take(3)
                 cachedGroqModels = sorted
                 sorted
             }
