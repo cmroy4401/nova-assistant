@@ -261,6 +261,13 @@ class MainActivity : Activity() {
             }
         }
 
+        GeminiLiveClient.onStatus = { statusMsg ->
+            runOnUiThread {
+                appendAndSaveMessage("Nova", statusMsg)
+                updateLiveStatus()
+            }
+        }
+
         // 3. Bottom Pill Input Bar (Video 2 style)
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

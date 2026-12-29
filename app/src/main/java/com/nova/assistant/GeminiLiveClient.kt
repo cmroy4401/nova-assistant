@@ -153,7 +153,7 @@ object GeminiLiveClient {
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build()
             )
-            .setBufferSizeInBytes(minBuf.coerceAtLeast(4096) * 2)
+            .setBufferSizeInBytes(minBuf.coerceAtLeast(8192) * 4)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         audioTrack?.play()
@@ -220,8 +220,10 @@ object GeminiLiveClient {
                     val b64 = inlineData.optString("data", "")
                     if (b64.isNotEmpty()) {
                         val pcm = Base64.decode(b64, Base64.DEFAULT)
-                        FloatingOrbService.isSpeakingNow = true
-                        FloatingOrbService.notifyStateChanged()
+                        if (!FloatingOrbService.isSpeakingNow) {
+                            FloatingOrbService.isSpeakingNow = true
+                            FloatingOrbService.notifyStateChanged()
+                        }
                         audioTrack?.write(pcm, 0, pcm.size)
                     }
                 }
