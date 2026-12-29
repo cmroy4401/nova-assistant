@@ -18,25 +18,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Gradle lagana
+      - name: Android SDK Licenses Accept karna
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME" -name "sdkmanager" 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
+          fi
+
+      - name: Gradle lagana aur APK banana
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Android 34 pakka karna
-        run: |
-          echo "Android SDK yahan hai: $ANDROID_HOME"
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
-
-      - name: Gradle wrapper banana
-        run: gradle wrapper --gradle-version 8.9 --distribution-type bin
-
-      - name: APK banana (debug)
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+      - name: APK compile karna (debug)
+        run: gradle assembleDebug --stacktrace
 
       - name: APK upload karna (download ke liye)
         uses: actions/upload-artifact@v4
