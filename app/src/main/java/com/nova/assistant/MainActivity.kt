@@ -465,7 +465,7 @@ class MainActivity : Activity() {
         startService(Intent(this, FloatingOrbService::class.java))
         appendAndSaveMessage(
             "Nova",
-            "Online hoon, Sir. ⚡ Groq connected hai aur main ab sun raha hoon — jab tak aap 'Stop Nova' na bolein, bina jhijhak baat kijiye ya koi bhi kaam batayein."
+            "Online hoon! ⚡ Groq connected hai aur main ab sun raha hoon — jab tak aap 'Stop Nova' na bolein, bina jhijhak baat kijiye ya koi bhi kaam batayein."
         )
         Toast.makeText(this, "Nova active hai — 'Hey Nova' bolein!", Toast.LENGTH_SHORT).show()
     }
