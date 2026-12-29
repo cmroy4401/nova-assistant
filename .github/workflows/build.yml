@@ -26,17 +26,21 @@ jobs:
             "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
           fi
 
-      - name: Gradle lagana aur APK banana
+      - name: Gradle lagana
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: APK compile karna (debug)
-        run: gradle assembleDebug --stacktrace
+      - name: Release APK banana aur Sign karna
+        run: |
+          gradle assembleRelease --stacktrace
+          keytool -genkey -v -keystore nova.keystore -alias nova -keyalg RSA -keysize 2048 -validity 10000 -storepass nova1234 -keypass nova1234 -dname "CN=Nova, OU=App, O=Nova, L=India, S=OD, C=IN"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" 2>/dev/null | head -n 1)
+          "$APKSIGNER" sign --ks nova.keystore --ks-pass pass:nova1234 --key-pass pass:nova1234 --out app/build/outputs/apk/release/nova-signed.apk app/build/outputs/apk/release/app-release-unsigned.apk
 
-      - name: APK upload karna (download ke liye)
+      - name: Signed APK upload karna
         uses: actions/upload-artifact@v4
         with:
           name: nova-app
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/nova-signed.apk
           if-no-files-found: error
