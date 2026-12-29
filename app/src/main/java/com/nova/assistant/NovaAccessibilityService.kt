@@ -134,10 +134,12 @@ class NovaAccessibilityService : AccessibilityService() {
                 }
                 val screenData = if (root != null) extractScreenElementsWithBounds(root) else "Empty screen"
                 val screenshotB64 = captureScreenshotBase64()
+                NovaLogger.log("SCR", "step=$stepCount app=${root?.packageName ?: "null"} chars=${screenData.length} shot=${screenshotB64?.length ?: 0}")
 
                 val decision: JSONObject = NovaBrain.decideNextAction(userGoal, screenData, stepHistory, screenshotB64)
                 val action = decision.optString("action", "DONE")
                 val stepStatus = decision.optString("status", "").trim()
+                NovaLogger.log("ACT", "step=$stepCount action=$action text='${decision.optString("text", "")}' pkg='${decision.optString("package", "")}' xy=(${decision.optInt("x", -1)},${decision.optInt("y", -1)})")
 
                 val actionSig = "$action:${decision.optString("text", "")}:${decision.optString("package", "")}:${decision.optString("url", "")}"
                 if (actionSig == lastActionSig) {
