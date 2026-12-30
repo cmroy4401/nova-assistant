@@ -260,7 +260,7 @@ private fun BatteryExemptionOverlay(
             )
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "Allow unrestricted battery use so Jarvis can keep listening for \"hey jarvis\" when the screen is off.",
+                text = "Allow unrestricted battery use so Nova can keep listening for \"hey nova\" when the screen is off.",
                 style = JarvisTypography.bodyLight,
                 color = palette.secondary
             )

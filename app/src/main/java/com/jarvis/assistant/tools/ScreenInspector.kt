@@ -379,6 +379,22 @@ class ScreenInspector(private val context: Context) {
 
         walk(root)
 
+        // Also inspect floating / PiP / split-screen / overlay windows (e.g. floating YouTube)
+        runCatching {
+            val allWindows = service.windows
+            for (win in allWindows) {
+                if (elements.size >= MAX_ELEMENTS) break
+                val type = win.type
+                if (type != AccessibilityWindowInfo.TYPE_APPLICATION &&
+                    type != AccessibilityWindowInfo.TYPE_APPLICATION_OVERLAY
+                ) continue
+                val winRoot = win.root ?: continue
+                val winPkg = winRoot.packageName?.toString().orEmpty()
+                if (winPkg == pkg || winPkg == context.packageName) continue
+                walk(winRoot)
+            }
+        }
+
         val sig = computeSignature(pkg, elements)
         return ScreenSnapshot(
             packageName = pkg,

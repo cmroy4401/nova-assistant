@@ -301,7 +301,7 @@ class LiveVoiceSession(
     }
 
     companion object {
-        private const val SILENCE_TIMEOUT_MS = 10_000L
+        private const val SILENCE_TIMEOUT_MS = 45_000L
         private const val SPEECH_ACTIVITY_THRESHOLD = 0.06f
         private const val MAX_RECONNECTS = 2
     }
