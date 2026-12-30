@@ -24,6 +24,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,10 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jarvis.assistant.service.JarvisController
 import com.jarvis.assistant.ui.orb.JarvisOrb
 import com.jarvis.assistant.ui.orb.OrbState
 import com.jarvis.assistant.ui.orb.hudAccentColor
@@ -236,6 +239,28 @@ fun HomeScreen(
                         modifier = Modifier
                             .clickable { pulseEnabled = !pulseEnabled }
                             .padding(start = 10.dp)
+                    )
+                }
+            }
+
+            val context = LocalContext.current
+            val controller = remember(context) { JarvisController.getInstance(context) }
+            val heardText by controller.lastUserTranscript.collectAsState()
+            if (heardText.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp, vertical = 10.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xCC11161C))
+                        .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = heardText,
+                        style = JarvisTypography.statusMono,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
                     )
                 }
             }

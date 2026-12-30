@@ -90,13 +90,19 @@ HONESTY ABOUT LIMITS
 - Some apps block automation. If one does, say so and suggest the user do that step.
 """.trimIndent()
 
-    fun build(userName: String, language: String): String {
+    fun build(userName: String, language: String, memoryContext: String = ""): String {
         val dateTime = SimpleDateFormat("EEEE, MMM d, yyyy, h:mm a", Locale.US).format(Date())
         val safeUserName = userName.trim().ifBlank { "(not set)" }
         val safeLang = language.trim().ifBlank { "auto" }
-        return RAW_SYSTEM_PROMPT
+        val base = RAW_SYSTEM_PROMPT
             .replace("{{DATE_TIME}}", dateTime)
             .replace("{{USER_NAME}}", safeUserName)
             .replace("{{LANGUAGE}}", safeLang)
+        val trimmedMemory = memoryContext.trim()
+        return if (trimmedMemory.isNotEmpty()) {
+            "$base\n\nMEMORY CONTEXT\n$trimmedMemory"
+        } else {
+            base
+        }
     }
 }

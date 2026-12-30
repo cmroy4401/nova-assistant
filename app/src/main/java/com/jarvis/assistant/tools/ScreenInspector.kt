@@ -412,14 +412,24 @@ class ScreenInspector(private val context: Context) {
         target: InspectedElement,
         longPress: Boolean
     ): Boolean {
-        val root = service.rootInActiveWindow ?: return false
-        val node = findMatchingNode(root, target)
         val actionId = if (longPress) {
             AccessibilityNodeInfo.ACTION_LONG_CLICK
         } else {
             AccessibilityNodeInfo.ACTION_CLICK
         }
-        if (node != null && node.performAction(actionId)) {
+        val activeRoot = service.rootInActiveWindow
+        var node = activeRoot?.let { findMatchingNode(it, target) }
+        if (node == null) {
+            runCatching {
+                for (win in service.windows) {
+                    if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                    val winRoot = win.root ?: continue
+                    node = findMatchingNode(winRoot, target)
+                    if (node != null) break
+                }
+            }
+        }
+        if (node != null && node!!.performAction(actionId)) {
             return true
         }
         // Fallback: dispatch tap gesture at element center if node action returned false.

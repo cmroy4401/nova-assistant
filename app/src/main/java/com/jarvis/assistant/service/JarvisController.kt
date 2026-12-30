@@ -44,6 +44,16 @@ class JarvisController private constructor(context: Context) {
     private val _orbState = MutableStateFlow(OrbState.STANDBY)
     val orbState: StateFlow<OrbState> = _orbState.asStateFlow()
 
+    private val _lastUserTranscript = MutableStateFlow("")
+    val lastUserTranscript: StateFlow<String> = _lastUserTranscript.asStateFlow()
+
+    fun recordUserTranscript(text: String) {
+        val cleaned = text.trim()
+        if (cleaned.isNotEmpty()) {
+            _lastUserTranscript.value = cleaned
+        }
+    }
+
     private val _audioLevel = MutableStateFlow(0f)
     val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
 

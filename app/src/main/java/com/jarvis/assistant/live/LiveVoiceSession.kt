@@ -130,9 +130,11 @@ class LiveVoiceSession(
         val newClient = GeminiLiveClient()
         client = newClient
 
+        val memoryContext = com.jarvis.assistant.data.NovaMemoryStore(context).formatForPrompt()
         val prompt = PromptBuilder.build(
             userName = prefs.getUserName(),
-            language = prefs.getLanguage()
+            language = prefs.getLanguage(),
+            memoryContext = memoryContext
         )
 
         newClient.connect(
@@ -180,6 +182,8 @@ class LiveVoiceSession(
 
                 override fun onInputTranscription(text: String) {
                     markActivity()
+                    com.jarvis.assistant.service.JarvisController.getInstance(context)
+                        .recordUserTranscript(text)
                 }
 
                 override fun onToolCalls(calls: List<GeminiLiveClient.FunctionCallItem>) {
