@@ -80,9 +80,13 @@ class WakeWordEngine(private val context: Context) {
                     if (rec.acceptWaveForm(buffer, read)) {
                         val text = extractText(rec.result)
                         if (text in JarvisConstants.WAKE_PHRASES) {
-                            running.set(false)
-                            onWakeDetected()
-                            break
+                            val sample = if (read < buffer.size) buffer.copyOf(read) else buffer
+                            val voiceMatch = VoiceProfileManager(context).isVoiceMatch(sample)
+                            if (voiceMatch) {
+                                running.set(false)
+                                onWakeDetected()
+                                break
+                            }
                         }
                     }
                 }
