@@ -62,10 +62,6 @@ class JarvisController private constructor(context: Context) {
         if (cleaned.isEmpty()) return
         _lastUserTranscript.value = cleaned
         appendBubble(isUser = true, chunk = cleaned)
-        // Save meaningful user phrases/commands to persistent LRU memory
-        if (cleaned.length >= 6) {
-            memoryStore.saveMemory(cleaned.take(36), cleaned)
-        }
     }
 
     fun recordNovaTranscript(text: String) {

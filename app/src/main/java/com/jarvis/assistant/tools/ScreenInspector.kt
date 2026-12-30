@@ -702,6 +702,7 @@ class ScreenInspector(private val context: Context) {
         return JsonObject().apply {
             addProperty("ok", ok)
             addProperty("screen_changed", screenChanged)
+            addProperty("element_count", snap.elements.size)
             addProperty("app", snap.appName)
             addProperty("package", snap.packageName)
             addProperty("title", snap.title)

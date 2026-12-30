@@ -211,6 +211,18 @@ object ToolDeclarations {
 
             add(
                 decl(
+                    "remember_fact",
+                    "Save a lasting fact, preference, or personal rule the user told you (e.g. favourite app, name, trading habit, or custom shortcut). Never save greetings or one-off commands.",
+                    props = mapOf(
+                        "key" to prop("string", "Short topic key (e.g. favourite_editor, user_goal)"),
+                        "value" to prop("string", "Concise fact or rule to remember")
+                    ),
+                    required = listOf("key", "value")
+                )
+            )
+
+            add(
+                decl(
                     "task_done",
                     "Mark the multi-step phone task complete and reset the step budget.",
                     props = mapOf("summary" to prop("string", "Short plain-English summary")),

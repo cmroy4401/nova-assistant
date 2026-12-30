@@ -25,6 +25,7 @@ class ToolDispatcher(
 
     private val screenInspector = ScreenInspector(context.applicationContext)
     private val directTools = DirectTools(context.applicationContext)
+    private val memoryStore = com.jarvis.assistant.data.NovaMemoryStore(context.applicationContext)
     private val executor = Executors.newSingleThreadExecutor()
 
     private val cancelled = AtomicBoolean(false)
@@ -154,6 +155,20 @@ class ToolDispatcher(
                 userConfirmed = args.bool("user_confirmed", false)
             )
             "set_voice" -> handleSetVoice(args.str("name"))
+            "remember_fact" -> {
+                val key = args.str("key").trim()
+                val value = args.str("value").trim()
+                if (key.isEmpty() || value.isEmpty()) {
+                    fail("invalid_args", "Provide both key and value to remember.")
+                } else {
+                    memoryStore.saveMemory(key, value)
+                    JsonObject().apply {
+                        addProperty("ok", true)
+                        addProperty("saved_key", key)
+                        addProperty("saved_value", value)
+                    }
+                }
+            }
             "task_done" -> {
                 val summary = args.str("summary")
                 resetTaskState()

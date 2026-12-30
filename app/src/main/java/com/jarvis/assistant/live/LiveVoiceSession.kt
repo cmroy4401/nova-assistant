@@ -299,7 +299,14 @@ class LiveVoiceSession(
                     val result = if (call.name == "look_at_screen") {
                         captureAndSendScreenshot()
                     } else {
-                        toolDispatcher.dispatch(call.name, call.args)
+                        val res = toolDispatcher.dispatch(call.name, call.args)
+                        if (shouldAutoAttachVision(call.name, res)) {
+                            val shot = captureAndSendScreenshot()
+                            if (shot.get("ok")?.asBoolean == true) {
+                                res.addProperty("vision_attached", true)
+                            }
+                        }
+                        res
                     }
                     responses.add(call to result)
                     markActivity()
@@ -318,6 +325,19 @@ class LiveVoiceSession(
                 }
             }
         }
+    }
+
+    private fun shouldAutoAttachVision(toolName: String, result: JsonObject): Boolean {
+        val screenTools = setOf("inspect_screen", "tap", "tap_xy", "type_text", "scroll", "swipe")
+        if (toolName !in screenTools) return false
+        val err = result.get("error")?.asString.orEmpty()
+        if (err == "blocked_app" || err == "accessibility_disabled" || err == "cancelled") return false
+        val ok = result.get("ok")?.asBoolean ?: false
+        if (!ok) return true
+        val changed = result.get("screen_changed")?.asBoolean ?: true
+        if (toolName != "inspect_screen" && !changed) return true
+        val elemCount = result.get("element_count")?.asInt ?: 99
+        return elemCount < 4
     }
 
     private suspend fun captureAndSendScreenshot(): JsonObject {
