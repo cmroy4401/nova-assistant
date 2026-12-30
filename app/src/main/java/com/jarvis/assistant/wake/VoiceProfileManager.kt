@@ -21,7 +21,8 @@ import kotlin.math.sqrt
  */
 class VoiceProfileManager(context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     var isEnabled: Boolean
         get() = prefs.getBoolean(KEY_ENABLED, false)
@@ -93,7 +94,9 @@ class VoiceProfileManager(context: Context) {
      * Adds a PCM sample to the enrolled profile by averaging its feature vector with prior samples.
      */
     fun addSample(samples: ShortArray): Boolean {
-        val vector = extractFeatures(samples) ?: return false
+        val vector = SherpaSpeakerVerifier.extractEmbedding(appContext, samples)
+            ?: extractFeatures(samples)
+            ?: return false
         val prevCount = sampleCount
         val prevProfile = loadProfile()
 
@@ -119,8 +122,15 @@ class VoiceProfileManager(context: Context) {
     fun isVoiceMatch(samples: ShortArray, threshold: Float = MATCH_THRESHOLD): Boolean {
         if (!isEnabled || !isEnrolled) return true
         val saved = loadProfile() ?: return true
-        val candidate = extractFeatures(samples) ?: return false
-        return cosineSimilarity(saved, candidate) >= threshold
+        val neural = SherpaSpeakerVerifier.extractEmbedding(appContext, samples)
+        val candidate = if (neural != null && neural.size == saved.size) {
+            neural
+        } else {
+            extractFeatures(samples)
+        } ?: return false
+        if (candidate.size != saved.size) return true
+        val effectiveThreshold = if (neural != null && neural.size == saved.size) NEURAL_THRESHOLD else threshold
+        return cosineSimilarity(saved, candidate) >= effectiveThreshold
     }
 
     fun reset() {
@@ -138,9 +148,9 @@ class VoiceProfileManager(context: Context) {
     private fun loadProfile(): FloatArray? {
         val raw = prefs.getString(KEY_PROFILE, null) ?: return null
         val parts = raw.split(",")
-        if (parts.size != FEATURE_DIM) return null
+        if (parts.size < FEATURE_DIM) return null
         return try {
-            FloatArray(FEATURE_DIM) { i -> parts[i].toFloat() }
+            FloatArray(parts.size) { i -> parts[i].toFloat() }
         } catch (_: Throwable) {
             null
         }
@@ -247,5 +257,6 @@ class VoiceProfileManager(context: Context) {
         private const val FEATURE_DIM = 16
         const val MIN_SAMPLES = 3
         private const val MATCH_THRESHOLD = 0.78f
+        private const val NEURAL_THRESHOLD = 0.55f
     }
 }
