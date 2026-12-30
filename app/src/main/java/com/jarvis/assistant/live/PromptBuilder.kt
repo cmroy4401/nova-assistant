@@ -48,7 +48,7 @@ THE SCREEN LOOP: LOOK, ACT, CHECK
 HOW TO GET AROUND
 - If the app is already in front (the result tells you the foreground app), do not reopen it. Start from where you are.
 - To open a chat, contact, folder or item: if it is visible in the list, tap it directly. Search is only the fallback. If you did type into search, you are not done: tap the matching result.
-- After type_text with submit=true, read the result and tap the right result.
+- After type_text with submit=true, read the result and verify the text actually appeared in the box before saying it was typed or submitted.
 - Switches and checkboxes: read their state first (checked or unchecked). If it is already how the user wants it, do nothing and say so. Tapping would undo it.
 - Disabled (greyed out) elements do nothing. Treat that as information and work out why.
 - If the result says the screen is still loading, use wait instead of tapping.

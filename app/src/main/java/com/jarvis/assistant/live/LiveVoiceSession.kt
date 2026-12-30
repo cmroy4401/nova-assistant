@@ -83,7 +83,6 @@ class LiveVoiceSession(
 
         toolDispatcher.resetTaskState()
         audioRouter.acquire()
-        ChimePlayer.playConnectChime()
         pcmPlayer.start()
         updateState(OrbState.LISTENING)
         markActivity()
@@ -94,7 +93,7 @@ class LiveVoiceSession(
         var ringPos = 0
         var ringFilled = 0
         var lastCheckMs = 0L
-        var lastMatchMs = 0L
+        var lastMatchMs = System.currentTimeMillis()
 
         val micStarted = micRecorder.start(
             onChunk = { pcm ->
@@ -189,9 +188,11 @@ class LiveVoiceSession(
                     setupCompleted = true
                     reconnectCount = 0
                     markActivity()
+                    ChimePlayer.playConnectChime()
                     if (!pcmPlayer.isPlaying() && !toolRunning.get()) {
                         updateState(OrbState.LISTENING)
                     }
+                    newClient.sendClientUserText("Hey Nova")
                 }
 
                 override fun onAudioChunk(pcmBytes: ByteArray) {

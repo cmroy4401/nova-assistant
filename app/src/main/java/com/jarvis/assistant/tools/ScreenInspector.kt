@@ -505,7 +505,18 @@ class ScreenInspector(private val context: Context) {
         val setArgs = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        val typed = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)
+        var typed = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)
+        if (!typed) {
+            // Fallback for React/WebView controlled inputs (e.g. Lovable, ChatGPT):
+            // copy to clipboard and paste via Accessibility ACTION_PASTE.
+            runCatching {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("nova_input", text))
+                node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                typed = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            }
+        }
 
         if (typed && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
