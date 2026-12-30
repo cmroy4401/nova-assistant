@@ -121,6 +121,7 @@ class NovaAccessibilityService : AccessibilityService() {
             var lastSpokenStatus = ""
             var lastActionSig = ""
             var repeatCount = 0
+            val recentSigs = mutableListOf<String>()
             val stepHistory = mutableListOf<String>()
 
             while (isTaskRunning && !isGreyLocked && stepCount < maxSteps) {
@@ -142,10 +143,20 @@ class NovaAccessibilityService : AccessibilityService() {
                 NovaLogger.log("ACT", "step=$stepCount action=$action text='${decision.optString("text", "")}' pkg='${decision.optString("package", "")}' xy=(${decision.optInt("x", -1)},${decision.optInt("y", -1)})")
 
                 val actionSig = "$action:${decision.optString("text", "")}:${decision.optString("package", "")}:${decision.optString("url", "")}"
+                val prevSize = recentSigs.size
+                if (prevSize >= 3 && recentSigs[prevSize - 2] == actionSig && recentSigs[prevSize - 1] == recentSigs[prevSize - 3]) {
+                    NovaLogger.log("ACT", "Stopping alternating loop at step=$stepCount ($actionSig)")
+                    isTaskRunning = false
+                    val doneMsg = "Kaam ho gaya!"
+                    FloatingOrbService.showReplyCard(doneMsg)
+                    onFinished(doneMsg)
+                    return@launch
+                }
+                recentSigs.add(actionSig)
                 if (actionSig == lastActionSig) {
                     repeatCount++
                     if (repeatCount >= 2) {
-                        stepHistory.add("WARNING: Same action repeated $repeatCount times. Try a different button, SCROLL_DOWN, or BACK.")
+                        stepHistory.add("WARNING: Same action repeated $repeatCount times. Return DONE if the goal is achieved, or try a different button.")
                     }
                 } else {
                     lastActionSig = actionSig

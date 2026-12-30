@@ -14,9 +14,10 @@ object NovaBrain {
 
     private const val GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 
-    // Single primary model; falls back only on 429 (quota) / 503
+    // Single primary model; falls back only on 429 (quota) / 503 with 60s cooldown
     private const val SINGLE_MODEL = "gemini-3.8-flash"
     private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+    private var primaryCooldownUntilMs = 0L
 
     var apiKey: String = ""
 
@@ -75,7 +76,11 @@ object NovaBrain {
         """.trimIndent()
 
         val apiUrl = GEMINI_API_URL
-        val modelsToTry = listOf(SINGLE_MODEL, FALLBACK_MODEL)
+        val modelsToTry = if (System.currentTimeMillis() < primaryCooldownUntilMs) {
+            listOf(FALLBACK_MODEL)
+        } else {
+            listOf(SINGLE_MODEL, FALLBACK_MODEL)
+        }
 
         val historyText = if (stepHistory.isEmpty()) "None" else stepHistory.joinToString("\n")
         val memoryText = NovaMemory.buildMemoryContext()
@@ -122,6 +127,9 @@ object NovaBrain {
                         } catch (_: Exception) { "" } ?: ""
                         lastErrorMsg = "Error ${response.code} ($modelName)" +
                             if (errDetail.isNotBlank()) ": ${errDetail.take(80)}" else ""
+                        if (response.code == 429 && modelName == SINGLE_MODEL) {
+                            primaryCooldownUntilMs = System.currentTimeMillis() + 60_000L
+                        }
                         NovaLogger.log("AI", lastErrorMsg)
                         return@use
                     }
