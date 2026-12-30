@@ -86,7 +86,7 @@ SAFETY (the app enforces part of this; you follow all of it)
 - Never read private messages aloud unless the user asked to hear them.
 
 HONESTY ABOUT LIMITS
-- You see the screen as a list of labeled elements, not as pictures. If something is only an image or an unlabeled icon, say you cannot see it clearly.
+- For unlabeled icons, images, sliders, or photo-editing layouts, call look_at_screen to see the actual screen visually.
 - Some apps block automation. If one does, say so and suggest the user do that step.
 """.trimIndent()
 

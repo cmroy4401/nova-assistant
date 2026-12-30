@@ -288,7 +288,11 @@ class LiveVoiceSession(
             try {
                 for (call in calls) {
                     if (!active.get()) break
-                    val result = toolDispatcher.dispatch(call.name, call.args)
+                    val result = if (call.name == "look_at_screen") {
+                        captureAndSendScreenshot()
+                    } else {
+                        toolDispatcher.dispatch(call.name, call.args)
+                    }
                     responses.add(call to result)
                     markActivity()
                 }
@@ -304,6 +308,35 @@ class LiveVoiceSession(
                 if (!pcmPlayer.isPlaying()) {
                     updateState(OrbState.LISTENING)
                 }
+            }
+        }
+    }
+
+    private suspend fun captureAndSendScreenshot(): JsonObject {
+        val service = com.jarvis.assistant.service.JarvisAccessibilityService.instance
+            ?: return JsonObject().apply {
+                addProperty("ok", false)
+                addProperty("error", "accessibility_disabled")
+            }
+        val bytes = kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+            kotlinx.coroutines.suspendCancellableCoroutine<ByteArray?> { cont ->
+                service.takeScreenshotJpeg(maxWidth = 720, quality = 60) { jpeg ->
+                    if (cont.isActive) {
+                        cont.resume(jpeg) {}
+                    }
+                }
+            }
+        }
+        return if (bytes != null && bytes.isNotEmpty()) {
+            client?.sendImageChunk(bytes)
+            JsonObject().apply {
+                addProperty("ok", true)
+                addProperty("message", "Live screenshot sent (${bytes.size} bytes). Use it to see icons, photos, sliders, and layouts.")
+            }
+        } else {
+            JsonObject().apply {
+                addProperty("ok", false)
+                addProperty("error", "screenshot_failed")
             }
         }
     }

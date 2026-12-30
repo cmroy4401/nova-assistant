@@ -11,6 +11,7 @@ object ToolDeclarations {
     fun buildFunctionDeclarations(): JsonArray {
         return JsonArray().apply {
             add(decl("inspect_screen", "Inspect labeled interactive elements on the current screen."))
+            add(decl("look_at_screen", "Take a live visual screenshot of the current screen so you can see icons, photos, sliders, and layouts that have no text labels."))
 
             add(
                 decl(

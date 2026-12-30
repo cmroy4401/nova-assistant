@@ -44,6 +44,59 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     fun getInspectorHandler(): Handler? = serviceHandler
 
+    /**
+     * Captures a live screenshot of the default display on Android 11+ (API 30+),
+     * scales it down to [maxWidth], compresses it to JPEG, and returns the bytes via [onResult].
+     */
+    fun takeScreenshotJpeg(
+        maxWidth: Int = 720,
+        quality: Int = 60,
+        onResult: (ByteArray?) -> Unit
+    ) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+            onResult(null)
+            return
+        }
+        try {
+            takeScreenshot(
+                android.view.Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        val bytes = runCatching {
+                            val hwBuffer = result.hardwareBuffer
+                            val colorSpace = result.colorSpace
+                            val raw = android.graphics.Bitmap.wrapHardwareBuffer(hwBuffer, colorSpace)
+                            hwBuffer.close()
+                            if (raw == null) return@runCatching null
+                            val soft = raw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                            raw.recycle()
+                            val scaled = if (soft.width > maxWidth && maxWidth > 0) {
+                                val targetH = (soft.height.toFloat() * maxWidth / soft.width).toInt().coerceAtLeast(1)
+                                android.graphics.Bitmap.createScaledBitmap(soft, maxWidth, targetH, true).also {
+                                    if (it !== soft) soft.recycle()
+                                }
+                            } else {
+                                soft
+                            }
+                            val baos = java.io.ByteArrayOutputStream()
+                            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, baos)
+                            scaled.recycle()
+                            baos.toByteArray()
+                        }.getOrNull()
+                        onResult(bytes)
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        onResult(null)
+                    }
+                }
+            )
+        } catch (_: Throwable) {
+            onResult(null)
+        }
+    }
+
     companion object {
         @Volatile
         var instance: JarvisAccessibilityService? = null
