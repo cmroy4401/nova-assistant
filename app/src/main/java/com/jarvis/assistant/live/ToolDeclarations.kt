@@ -29,6 +29,34 @@ object ToolDeclarations {
 
             add(
                 decl(
+                    "tap_xy",
+                    "Tap or long-press an exact visual point (x, y) seen in look_at_screen when an icon, button, or canvas item has no text label.",
+                    props = mapOf(
+                        "x" to prop("integer", "Horizontal position from 0 (left edge) to 1000 (right edge)"),
+                        "y" to prop("integer", "Vertical position from 0 (top edge) to 1000 (bottom edge)"),
+                        "mode" to prop("string", "tap or long_press", listOf("tap", "long_press"))
+                    ),
+                    required = listOf("x", "y")
+                )
+            )
+
+            add(
+                decl(
+                    "swipe",
+                    "Drag or swipe from (x1, y1) to (x2, y2) in normalized 0..1000 screen coordinates (useful for sliders, notifications, or photo/video editing).",
+                    props = mapOf(
+                        "x1" to prop("integer", "Start X (0..1000)"),
+                        "y1" to prop("integer", "Start Y (0..1000)"),
+                        "x2" to prop("integer", "End X (0..1000)"),
+                        "y2" to prop("integer", "End Y (0..1000)"),
+                        "duration_ms" to prop("integer", "Swipe duration in ms (100..1500, default 320)")
+                    ),
+                    required = listOf("x1", "y1", "x2", "y2")
+                )
+            )
+
+            add(
+                decl(
                     "type_text",
                     "Type text into an editable field from the latest inspect_screen list.",
                     props = mapOf(

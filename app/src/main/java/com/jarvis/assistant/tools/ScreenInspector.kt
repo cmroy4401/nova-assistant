@@ -219,6 +219,84 @@ class ScreenInspector(private val context: Context) {
         return settleAndRespond(service, pre.signature)
     }
 
+    fun tapXY(x: Int, y: Int, mode: String): JsonObject {
+        if (x !in 0..1000 || y !in 0..1000) {
+            return errorJson("invalid_coords", "Coordinates x and y must be in 0..1000.")
+        }
+        val service = JarvisAccessibilityService.instance
+            ?: return errorJson("accessibility_disabled", "Enable phone control in Settings.")
+
+        val pre = runOnServiceThread(service) { captureSnapshot(service) }
+            ?: return errorJson("no_screen", "Active window unavailable.")
+
+        if (BlockedApps.isBlockedAppOrPackage(pre.packageName, pre.appName)) {
+            return errorJson("blocked_app", "Sensitive app is blocked.")
+        }
+
+        val metrics = context.resources.displayMetrics
+        val screenW = metrics.widthPixels.coerceAtLeast(1)
+        val screenH = metrics.heightPixels.coerceAtLeast(1)
+        val px = (x * screenW / 1000f).coerceIn(1f, (screenW - 1).toFloat())
+        val py = (y * screenH / 1000f).coerceIn(1f, (screenH - 1).toFloat())
+        val longPress = mode.equals("long_press", ignoreCase = true)
+
+        val acted = runOnServiceThread(service) {
+            val path = Path().apply { moveTo(px, py) }
+            val duration = if (longPress) 550L else 60L
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
+                .build()
+            service.dispatchGesture(gesture, null, null)
+        } ?: false
+
+        if (!acted) {
+            return errorJson("tap_failed", "Could not tap coordinate ($x, $y).")
+        }
+
+        return settleAndRespond(service, pre.signature)
+    }
+
+    fun swipeXY(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): JsonObject {
+        if (x1 !in 0..1000 || y1 !in 0..1000 || x2 !in 0..1000 || y2 !in 0..1000) {
+            return errorJson("invalid_coords", "Swipe coordinates must be in 0..1000.")
+        }
+        val service = JarvisAccessibilityService.instance
+            ?: return errorJson("accessibility_disabled", "Enable phone control in Settings.")
+
+        val pre = runOnServiceThread(service) { captureSnapshot(service) }
+            ?: return errorJson("no_screen", "Active window unavailable.")
+
+        if (BlockedApps.isBlockedAppOrPackage(pre.packageName, pre.appName)) {
+            return errorJson("blocked_app", "Sensitive app is blocked.")
+        }
+
+        val metrics = context.resources.displayMetrics
+        val screenW = metrics.widthPixels.coerceAtLeast(1)
+        val screenH = metrics.heightPixels.coerceAtLeast(1)
+        val sx = (x1.coerceIn(0, 1000) * screenW / 1000f).coerceIn(1f, (screenW - 1).toFloat())
+        val sy = (y1.coerceIn(0, 1000) * screenH / 1000f).coerceIn(1f, (screenH - 1).toFloat())
+        val ex = (x2.coerceIn(0, 1000) * screenW / 1000f).coerceIn(1f, (screenW - 1).toFloat())
+        val ey = (y2.coerceIn(0, 1000) * screenH / 1000f).coerceIn(1f, (screenH - 1).toFloat())
+        val dur = durationMs.coerceIn(100L, 1500L)
+
+        val acted = runOnServiceThread(service) {
+            val path = Path().apply {
+                moveTo(sx, sy)
+                lineTo(ex, ey)
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, dur))
+                .build()
+            service.dispatchGesture(gesture, null, null)
+        } ?: false
+
+        if (!acted) {
+            return errorJson("swipe_failed", "Could not swipe from ($x1,$y1) to ($x2,$y2).")
+        }
+
+        return settleAndRespond(service, pre.signature)
+    }
+
     fun pressKey(key: String): JsonObject {
         val service = JarvisAccessibilityService.instance
             ?: return errorJson("accessibility_disabled", "Enable phone control in Settings.")

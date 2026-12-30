@@ -47,7 +47,7 @@ class ToolDispatcher(
 
     fun isPhoneTaskTool(name: String): Boolean {
         return name in setOf(
-            "inspect_screen", "tap", "type_text", "scroll", "press_key", "wait",
+            "inspect_screen", "look_at_screen", "tap", "tap_xy", "swipe", "type_text", "scroll", "press_key", "wait",
             "open_app", "open_url", "call_contact"
         )
     }
@@ -105,6 +105,18 @@ class ToolDispatcher(
                 label = args.str("label"),
                 mode = args.str("mode", "tap"),
                 userConfirmed = args.bool("user_confirmed", false)
+            )
+            "tap_xy" -> screenInspector.tapXY(
+                x = args.int("x", -1),
+                y = args.int("y", -1),
+                mode = args.str("mode", "tap")
+            )
+            "swipe" -> screenInspector.swipeXY(
+                x1 = args.int("x1", -1),
+                y1 = args.int("y1", -1),
+                x2 = args.int("x2", -1),
+                y2 = args.int("y2", -1),
+                durationMs = args.long("duration_ms", 320L)
             )
             "type_text" -> screenInspector.typeText(
                 number = args.int("number"),
