@@ -44,14 +44,41 @@ class JarvisController private constructor(context: Context) {
     private val _orbState = MutableStateFlow(OrbState.STANDBY)
     val orbState: StateFlow<OrbState> = _orbState.asStateFlow()
 
+    data class ChatBubble(val isUser: Boolean, val text: String)
+
     private val _lastUserTranscript = MutableStateFlow("")
     val lastUserTranscript: StateFlow<String> = _lastUserTranscript.asStateFlow()
 
+    private val _chatBubbles = MutableStateFlow<List<ChatBubble>>(emptyList())
+    val chatBubbles: StateFlow<List<ChatBubble>> = _chatBubbles.asStateFlow()
+
     fun recordUserTranscript(text: String) {
         val cleaned = text.trim()
-        if (cleaned.isNotEmpty()) {
-            _lastUserTranscript.value = cleaned
+        if (cleaned.isEmpty()) return
+        _lastUserTranscript.value = cleaned
+        appendBubble(isUser = true, chunk = cleaned)
+    }
+
+    fun recordNovaTranscript(text: String) {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return
+        appendBubble(isUser = false, chunk = cleaned)
+    }
+
+    private fun appendBubble(isUser: Boolean, chunk: String) {
+        val current = _chatBubbles.value.toMutableList()
+        if (current.isNotEmpty() && current.last().isUser == isUser) {
+            val prev = current.last().text
+            val merged = if (prev.endsWith(" ") || chunk.startsWith(".") || chunk.startsWith(",")) {
+                "$prev$chunk"
+            } else {
+                "$prev $chunk"
+            }
+            current[current.lastIndex] = ChatBubble(isUser = isUser, text = merged.trim())
+        } else {
+            current.add(ChatBubble(isUser = isUser, text = chunk))
         }
+        _chatBubbles.value = current.takeLast(4)
     }
 
     private val _audioLevel = MutableStateFlow(0f)

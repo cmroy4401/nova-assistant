@@ -186,6 +186,12 @@ class LiveVoiceSession(
                         .recordUserTranscript(text)
                 }
 
+                override fun onOutputTranscription(text: String) {
+                    markActivity()
+                    com.jarvis.assistant.service.JarvisController.getInstance(context)
+                        .recordNovaTranscript(text)
+                }
+
                 override fun onToolCalls(calls: List<GeminiLiveClient.FunctionCallItem>) {
                     handleToolCalls(calls)
                 }

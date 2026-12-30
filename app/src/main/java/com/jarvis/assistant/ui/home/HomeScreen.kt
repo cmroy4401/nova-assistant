@@ -147,6 +147,49 @@ fun HomeScreen(
             }
         }
 
+        // 1b. Screenshot-style live chat bubbles (User right, Nova left)
+        val chatContext = LocalContext.current
+        val chatController = remember(chatContext) { JarvisController.getInstance(chatContext) }
+        val bubbles by chatController.chatBubbles.collectAsState()
+        if (bubbles.isNotEmpty()) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(top = 74.dp, start = 16.dp, end = 16.dp)
+            ) {
+                bubbles.takeLast(2).forEach { bubble ->
+                    Row(
+                        horizontalArrangement = if (bubble.isUser) Arrangement.End else Arrangement.Start,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(
+                                    if (bubble.isUser) Color(0xCC223644) else Color(0xCC332B24)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (bubble.isUser) accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.16f),
+                                    RoundedCornerShape(22.dp)
+                                )
+                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = bubble.text,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 2. Centered HUD Reactor Orb + status line
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -239,28 +282,6 @@ fun HomeScreen(
                         modifier = Modifier
                             .clickable { pulseEnabled = !pulseEnabled }
                             .padding(start = 10.dp)
-                    )
-                }
-            }
-
-            val context = LocalContext.current
-            val controller = remember(context) { JarvisController.getInstance(context) }
-            val heardText by controller.lastUserTranscript.collectAsState()
-            if (heardText.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 24.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xCC11161C))
-                        .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = heardText,
-                        style = JarvisTypography.statusMono,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2
                     )
                 }
             }
