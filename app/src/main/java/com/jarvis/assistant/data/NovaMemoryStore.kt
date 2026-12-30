@@ -97,7 +97,7 @@ class NovaMemoryStore(context: Context) {
 
     fun formatForPrompt(): String {
         val memories = getAllMemories()
-            .sortedWith(compareByDescending<MemoryEntry>({ it.useCount }, { it.lastUsed }))
+            .sortedWith(compareByDescending<MemoryEntry> { it.useCount }.thenByDescending { it.lastUsed })
         if (memories.isEmpty()) return ""
         return buildString {
             appendLine("Saved user memory:")

@@ -385,9 +385,7 @@ class ScreenInspector(private val context: Context) {
             for (win in allWindows) {
                 if (elements.size >= MAX_ELEMENTS) break
                 val type = win.type
-                if (type != AccessibilityWindowInfo.TYPE_APPLICATION &&
-                    type != AccessibilityWindowInfo.TYPE_APPLICATION_OVERLAY
-                ) continue
+                if (type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                 val winRoot = win.root ?: continue
                 val winPkg = winRoot.packageName?.toString().orEmpty()
                 if (winPkg == pkg || winPkg == context.packageName) continue
