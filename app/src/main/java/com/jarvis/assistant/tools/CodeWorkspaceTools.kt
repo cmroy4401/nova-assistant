@@ -318,7 +318,7 @@ class CodeWorkspaceTools(private val context: Context) {
                 if (rel.contains("..") || !target.canonicalPath.startsWith(rootDir.canonicalPath) || !target.exists() || !target.isFile) {
                     val body = "404 Not Found".toByteArray(Charsets.UTF_8)
                     val header = "HTTP/1.1 404 Not Found\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
-                    out.write(header.toByteArray(Charsets.ASCII))
+                    out.write(header.toByteArray(Charsets.US_ASCII))
                     out.write(body)
                     out.flush()
                     return
@@ -327,7 +327,7 @@ class CodeWorkspaceTools(private val context: Context) {
                 val mime = mimeForExtension(target.extension.lowercase())
                 val bytes = target.readBytes()
                 val header = "HTTP/1.1 200 OK\r\nContent-Type: $mime\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-                out.write(header.toByteArray(Charsets.ASCII))
+                out.write(header.toByteArray(Charsets.US_ASCII))
                 out.write(bytes)
                 out.flush()
             }
