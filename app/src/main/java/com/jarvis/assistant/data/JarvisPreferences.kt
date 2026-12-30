@@ -37,6 +37,9 @@ class JarvisPreferences(context: Context) {
     private val _hasApiKeyFlow = MutableStateFlow(!getApiKey().isNullOrBlank())
     val hasApiKeyFlow: StateFlow<Boolean> = _hasApiKeyFlow.asStateFlow()
 
+    private val _maskedGithubTokenFlow = MutableStateFlow(computeMaskedGithubToken())
+    val maskedGithubTokenFlow: StateFlow<String> = _maskedGithubTokenFlow.asStateFlow()
+
     private val _voiceFlow = MutableStateFlow(getVoice())
     val voiceFlow: StateFlow<String> = _voiceFlow.asStateFlow()
 
@@ -61,6 +64,23 @@ class JarvisPreferences(context: Context) {
     fun clearApiKey() {
         securePrefs.edit().remove(KEY_API_KEY).apply()
         refreshKeyFlows()
+    }
+
+    fun getGithubToken(): String? = securePrefs.getString(KEY_GITHUB_TOKEN, null)?.trim()?.ifBlank { null }
+
+    fun setGithubToken(rawToken: String) {
+        val cleaned = rawToken.trim()
+        if (cleaned.isEmpty()) {
+            clearGithubToken()
+            return
+        }
+        securePrefs.edit().putString(KEY_GITHUB_TOKEN, cleaned).apply()
+        refreshGithubFlows()
+    }
+
+    fun clearGithubToken() {
+        securePrefs.edit().remove(KEY_GITHUB_TOKEN).apply()
+        refreshGithubFlows()
     }
 
     fun getVoice(): String {
@@ -107,6 +127,10 @@ class JarvisPreferences(context: Context) {
         _hasApiKeyFlow.value = !getApiKey().isNullOrBlank()
     }
 
+    private fun refreshGithubFlows() {
+        _maskedGithubTokenFlow.value = computeMaskedGithubToken()
+    }
+
     private fun computeMaskedKey(): String {
         val key = getApiKey() ?: return "not set"
         return if (key.length <= 4) {
@@ -116,10 +140,20 @@ class JarvisPreferences(context: Context) {
         }
     }
 
+    private fun computeMaskedGithubToken(): String {
+        val tok = getGithubToken() ?: return "not set"
+        return if (tok.length <= 4) {
+            "........"
+        } else {
+            "........" + tok.takeLast(4)
+        }
+    }
+
     companion object {
         private const val SECURE_PREFS_NAME = "jarvis_secure_prefs"
         private const val SETTINGS_PREFS_NAME = "jarvis_settings"
         private const val KEY_API_KEY = "gemini_api_key"
+        private const val KEY_GITHUB_TOKEN = "github_pat_token"
         private const val KEY_VOICE = "selected_voice"
         private const val KEY_WAKE_WORD = "wake_word_enabled"
         private const val KEY_DARK_THEME = "dark_theme"

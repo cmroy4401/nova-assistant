@@ -177,6 +177,12 @@ class JarvisController private constructor(context: Context) {
         JarvisForegroundService.updateNotificationState(appContext, taskRunning = false)
     }
 
+    fun stopActiveSessionOnly() {
+        micExecutor.execute {
+            activeSession?.stop()
+        }
+    }
+
     fun stopAll() {
         micExecutor.execute {
             activeSession?.stop()

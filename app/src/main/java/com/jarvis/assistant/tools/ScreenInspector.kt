@@ -354,6 +354,172 @@ class ScreenInspector(private val context: Context) {
         )
     }
 
+    fun scrollAndTap(query: String, scrollAttempts: Int = 4, userConfirmed: Boolean = false): JsonObject {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            return errorJson("invalid_arg", "Provide text/label query to find and tap.")
+        }
+        val service = JarvisAccessibilityService.instance
+            ?: return errorJson("accessibility_disabled", "Enable phone control in Settings.")
+
+        val attempts = scrollAttempts.coerceIn(0, 8)
+        for (attempt in 0..attempts) {
+            val snap = runOnServiceThread(service) { captureSnapshot(service) }
+                ?: return errorJson("no_screen", "Active window unavailable.")
+            if (BlockedApps.isBlockedAppOrPackage(snap.packageName, snap.appName)) {
+                lastSnapshot = null
+                return errorJson("blocked_app", "Sensitive app is blocked.")
+            }
+            lastSnapshot = snap
+            val matched = findBestLabelMatch(snap.elements, q)
+            if (matched != null) {
+                if (BlockedApps.isRiskyTapLabel(matched.label) && !userConfirmed) {
+                    return errorJson(
+                        "needs_confirmation",
+                        "Found '${matched.label}' at [${matched.index}]. Ask the user to confirm before passing user_confirmed=true."
+                    )
+                }
+                val acted = runOnServiceThread(service) {
+                    performTapOnNode(service, matched, longPress = false)
+                } ?: false
+                if (acted) {
+                    return settleAndRespond(service, snap.signature)
+                }
+            }
+            if (attempt < attempts) {
+                val scrolled = runOnServiceThread(service) {
+                    performScroll(service, "down", "step")
+                } ?: false
+                if (!scrolled) break
+                Thread.sleep(550L)
+            }
+        }
+        return errorJson("not_found", "Could not find '$q' after scrolling $attempts times.")
+    }
+
+    fun watchScreen(timeoutSec: Int = 10, stopWhenTextContains: String = ""): JsonObject {
+        val service = JarvisAccessibilityService.instance
+            ?: return errorJson("accessibility_disabled", "Enable phone control in Settings.")
+
+        val startSnap = lastSnapshot ?: runOnServiceThread(service) { captureSnapshot(service) }
+            ?: return errorJson("no_screen", "Active window unavailable.")
+        if (BlockedApps.isBlockedAppOrPackage(startSnap.packageName, startSnap.appName)) {
+            lastSnapshot = null
+            return errorJson("blocked_app", "Sensitive app is blocked.")
+        }
+
+        val targetText = stopWhenTextContains.trim()
+        val deadline = System.currentTimeMillis() + timeoutSec.coerceIn(2, 22) * 1000L
+        val startedAt = System.currentTimeMillis()
+        var latest = startSnap
+        var lastSig = startSnap.signature
+        var settledCount = 0
+
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(700L)
+            val snap = runOnServiceThread(service) { captureSnapshot(service) } ?: continue
+            if (BlockedApps.isBlockedAppOrPackage(snap.packageName, snap.appName)) {
+                lastSnapshot = null
+                return errorJson("blocked_app", "Navigated into a blocked sensitive app.")
+            }
+            latest = snap
+            val containsTarget = targetText.isNotEmpty() && (
+                snap.title.contains(targetText, ignoreCase = true) ||
+                    snap.elements.any { it.label.contains(targetText, ignoreCase = true) }
+                )
+            if (containsTarget) {
+                lastSnapshot = latest
+                return snapshotToJson(latest, ok = true, screenChanged = latest.signature != startSnap.signature, loading = latest.hasProgressBar).apply {
+                    addProperty("matched_target", true)
+                    addProperty("elapsed_ms", System.currentTimeMillis() - startedAt)
+                }
+            }
+            if (snap.signature != lastSig) {
+                lastSig = snap.signature
+                settledCount = 0
+            } else if (snap.signature != startSnap.signature && !snap.hasProgressBar) {
+                settledCount++
+                if (targetText.isEmpty() && settledCount >= 2) {
+                    lastSnapshot = latest
+                    return snapshotToJson(latest, ok = true, screenChanged = true, loading = false).apply {
+                        addProperty("elapsed_ms", System.currentTimeMillis() - startedAt)
+                    }
+                }
+            }
+        }
+
+        lastSnapshot = latest
+        return snapshotToJson(
+            latest,
+            ok = true,
+            screenChanged = latest.signature != startSnap.signature,
+            loading = latest.hasProgressBar
+        ).apply {
+            if (targetText.isNotEmpty()) addProperty("matched_target", false)
+            addProperty("timed_out", true)
+            addProperty("elapsed_ms", System.currentTimeMillis() - startedAt)
+        }
+    }
+
+    fun extractScreenText(maxChars: Int = 3500): JsonObject {
+        val service = JarvisAccessibilityService.instance
+            ?: return errorJson("accessibility_disabled", "Enable phone control in Settings.")
+
+        val cap = maxChars.coerceIn(500, 6000)
+        val extracted = runOnServiceThread(service) {
+            val root = service.rootInActiveWindow ?: return@runOnServiceThread null
+            val pkg = root.packageName?.toString().orEmpty()
+            val appName = resolveAppLabel(pkg)
+            if (BlockedApps.isBlockedAppOrPackage(pkg, appName)) {
+                return@runOnServiceThread Triple(pkg, appName, "__BLOCKED__")
+            }
+            val lines = ArrayList<String>(120)
+            var lastLine = ""
+            fun collectText(node: AccessibilityNodeInfo?) {
+                if (node == null || !node.isVisibleToUser) return
+                val raw = node.text?.toString()?.trim()
+                    ?.ifBlank { node.contentDescription?.toString()?.trim() }
+                    .orEmpty()
+                    .replace(Regex("""\s+"""), " ")
+                if (raw.isNotEmpty() && raw != lastLine) {
+                    lines.add(raw)
+                    lastLine = raw
+                }
+                for (i in 0 until node.childCount) {
+                    collectText(node.getChild(i))
+                }
+            }
+            collectText(root)
+            Triple(pkg, appName, lines.joinToString("\n").take(cap))
+        } ?: return errorJson("no_screen", "Could not read active window.")
+
+        if (extracted.third == "__BLOCKED__") {
+            return errorJson("blocked_app", "Sensitive financial or credential app is blocked.")
+        }
+        return JsonObject().apply {
+            addProperty("ok", true)
+            addProperty("app", extracted.second)
+            addProperty("package", extracted.first)
+            addProperty("text_length", extracted.third.length)
+            addProperty("text", extracted.third)
+        }
+    }
+
+    private fun findBestLabelMatch(elements: List<InspectedElement>, query: String): InspectedElement? {
+        val exact = elements.firstOrNull {
+            it.label != "(no label)" && it.label.equals(query, ignoreCase = true) && (it.isClickable || it.isEditable)
+        } ?: elements.firstOrNull {
+            it.label != "(no label)" && it.label.equals(query, ignoreCase = true)
+        }
+        if (exact != null) return exact
+
+        return elements.firstOrNull {
+            it.label != "(no label)" && it.label.contains(query, ignoreCase = true) && (it.isClickable || it.isEditable)
+        } ?: elements.firstOrNull {
+            it.label != "(no label)" && it.label.contains(query, ignoreCase = true)
+        }
+    }
+
     private fun settleAndRespond(service: JarvisAccessibilityService, prevSig: String): JsonObject {
         Thread.sleep(300L)
         val deadline = System.currentTimeMillis() + 1500L

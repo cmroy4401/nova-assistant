@@ -40,6 +40,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun ApiKeyEntryView(
     initialKey: String,
+    title: String = "api key",
+    placeholder: String = "paste gemini api key",
+    onTest: (suspend (String) -> String)? = null,
     onSave: (String) -> Unit,
     onClear: () -> Unit,
     onCancel: () -> Unit
@@ -60,7 +63,7 @@ fun ApiKeyEntryView(
             .safeDrawingPadding()
             .padding(horizontal = 24.dp, vertical = 12.dp)
     ) {
-        SettingsTopBar(title = "api key", backLabel = "cancel", onBack = onCancel)
+        SettingsTopBar(title = title, backLabel = "cancel", onBack = onCancel)
 
         Spacer(modifier = Modifier.height(28.dp))
 
@@ -80,7 +83,7 @@ fun ApiKeyEntryView(
         ) {
             if (draft.isEmpty()) {
                 Text(
-                    text = "paste gemini api key",
+                    text = placeholder,
                     style = JarvisTypography.bodyLight,
                     color = palette.secondary
                 )
@@ -128,8 +131,12 @@ fun ApiKeyEntryView(
                 testing = true
                 testStatus = null
                 scope.launch {
-                    val ok = GeminiLiveClient.testConnection(draft)
-                    testStatus = if (ok) "ok" else "failed"
+                    testStatus = if (onTest != null) {
+                        onTest(draft)
+                    } else {
+                        val ok = GeminiLiveClient.testConnection(draft)
+                        if (ok) "ok" else "failed"
+                    }
                     testing = false
                 }
             }

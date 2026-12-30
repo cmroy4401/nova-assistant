@@ -28,6 +28,8 @@ class ToolDispatcher(
     private val extendedTools = ExtendedDeviceTools(context.applicationContext)
     private val photoTools = PhotoEditorTools(context.applicationContext)
     private val videoTools = VideoEditorTools(context.applicationContext)
+    private val workspaceTools = CodeWorkspaceTools(context.applicationContext)
+    private val githubTools = GitHubAgentTools(prefs, workspaceTools)
     private val memoryStore = com.jarvis.assistant.data.NovaMemoryStore(context.applicationContext)
     private val executor = Executors.newSingleThreadExecutor()
 
@@ -52,7 +54,9 @@ class ToolDispatcher(
     fun isPhoneTaskTool(name: String): Boolean {
         return name in setOf(
             "inspect_screen", "look_at_screen", "tap", "tap_xy", "swipe", "type_text", "scroll", "press_key", "wait",
-            "open_app", "open_url", "call_contact", "toggle_network_panel", "send_whatsapp", "send_sms",
+            "scroll_and_tap", "watch_screen", "extract_screen_text",
+            "open_app", "open_url", "open_play_store", "share_latest_media", "preview_web_project",
+            "call_contact", "toggle_network_panel", "send_whatsapp", "send_sms",
             "open_camera", "add_calendar_event", "play_youtube_direct", "edit_photo", "create_collage",
             "edit_video", "photos_to_video"
         )
@@ -71,7 +75,7 @@ class ToolDispatcher(
         }
 
         val actionSig = buildRepeatSignature(name, args)
-        if (actionSig == lastActionSignature && name != "wait" && name != "inspect_screen") {
+        if (actionSig == lastActionSignature && name != "wait" && name != "inspect_screen" && name != "watch_screen") {
             repeatCount++
             if (repeatCount >= 3) {
                 return recordAndReturn(
@@ -88,17 +92,26 @@ class ToolDispatcher(
             stepsUsed++
         }
 
+        val timeoutSec = timeoutForTool(name)
         val future = executor.submit(Callable { executeTool(name, args) })
         val result = try {
-            future.get(TOOL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            future.get(timeoutSec, TimeUnit.SECONDS)
         } catch (_: TimeoutException) {
             future.cancel(true)
-            fail("timeout", "Tool '$name' timed out after 5 seconds.")
+            fail("timeout", "Tool '$name' timed out after $timeoutSec seconds.")
         } catch (t: Throwable) {
             fail("tool_error", t.message ?: "Tool execution failed.")
         }
 
         return recordAndReturn(name, result)
+    }
+
+    private fun timeoutForTool(name: String): Long {
+        return when (name) {
+            "watch_screen", "scroll_and_tap", "github_create_repo", "github_push_file",
+            "github_push_project", "github_check_status", "get_weather", "web_search_summary" -> LONG_TOOL_TIMEOUT_SECONDS
+            else -> TOOL_TIMEOUT_SECONDS
+        }
     }
 
     fun getAuditSnapshot(): List<AuditEntry> = synchronized(auditLog) { auditLog.toList() }
@@ -244,6 +257,63 @@ class ToolDispatcher(
                 overlayText = args.str("overlay_text")
             )
             "video_edit_status" -> videoTools.getEditStatus()
+            "scroll_and_tap" -> screenInspector.scrollAndTap(
+                query = args.str("query"),
+                scrollAttempts = args.int("scroll_attempts", 4),
+                userConfirmed = args.bool("user_confirmed", false)
+            )
+            "watch_screen" -> screenInspector.watchScreen(
+                timeoutSec = args.int("timeout_sec", 10),
+                stopWhenTextContains = args.str("stop_when_text_contains")
+            )
+            "extract_screen_text" -> screenInspector.extractScreenText(
+                maxChars = args.int("max_chars", 3500)
+            )
+            "open_play_store" -> extendedTools.openPlayStore(args.str("app_name"))
+            "share_latest_media" -> extendedTools.shareLatestMedia(
+                mediaType = args.str("media_type", "photo"),
+                targetApp = args.str("target_app"),
+                caption = args.str("caption")
+            )
+            "save_project_file" -> workspaceTools.saveProjectFile(
+                project = args.str("project"),
+                filePath = args.str("file_path"),
+                content = args.str("content")
+            )
+            "read_project_file" -> workspaceTools.readProjectFile(
+                project = args.str("project"),
+                filePath = args.str("file_path")
+            )
+            "list_projects" -> workspaceTools.listProjects(args.str("project"))
+            "preview_web_project" -> workspaceTools.previewWebProject(
+                project = args.str("project"),
+                entryFile = args.str("entry_file", "index.html")
+            )
+            "export_project_zip" -> workspaceTools.exportProjectZip(
+                project = args.str("project"),
+                share = args.bool("share", false)
+            )
+            "github_create_repo" -> githubTools.createRepo(
+                name = args.str("name"),
+                description = args.str("description"),
+                isPrivate = args.bool("is_private", false),
+                enablePages = args.bool("enable_pages", false)
+            )
+            "github_push_file" -> githubTools.pushFile(
+                repo = args.str("repo"),
+                filePath = args.str("file_path"),
+                content = args.str("content"),
+                commitMessage = args.str("commit_message", "Update via Nova"),
+                branch = args.str("branch")
+            )
+            "github_push_project" -> githubTools.pushProject(
+                project = args.str("project"),
+                repo = args.str("repo"),
+                commitMessage = args.str("commit_message", "Deploy project via Nova"),
+                branch = args.str("branch"),
+                enablePages = args.bool("enable_pages", false)
+            )
+            "github_check_status" -> githubTools.checkStatus(args.str("repo"))
             "remember_fact" -> {
                 val key = args.str("key").trim()
                 val value = args.str("value").trim()
@@ -343,7 +413,8 @@ class ToolDispatcher(
 
     companion object {
         private const val MAX_STEPS = 40
-        private const val TOOL_TIMEOUT_SECONDS = 5L
+        private const val TOOL_TIMEOUT_SECONDS = 8L
+        private const val LONG_TOOL_TIMEOUT_SECONDS = 25L
         private const val MAX_AUDIT_ENTRIES = 50
     }
 }

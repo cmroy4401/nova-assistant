@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
         HOME,
         SETTINGS,
         API_KEY,
+        GITHUB_TOKEN,
         VOICE_PICKER,
         ACCESSIBILITY_EXPLAINER
     }
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity() {
             val audioLevel by controller.audioLevel.collectAsState()
             val hasApiKey by controller.prefs.hasApiKeyFlow.collectAsState()
             val maskedKey by controller.prefs.maskedApiKeyFlow.collectAsState()
+            val maskedGithubToken by controller.prefs.maskedGithubTokenFlow.collectAsState()
             val selectedVoice by controller.prefs.voiceFlow.collectAsState()
             val wakeWordEnabled by controller.prefs.wakeWordEnabledFlow.collectAsState()
             val transientError by controller.transientError.collectAsState()
@@ -93,7 +95,7 @@ class MainActivity : ComponentActivity() {
 
             BackHandler(enabled = route != Route.HOME) {
                 route = when (route) {
-                    Route.API_KEY, Route.VOICE_PICKER, Route.ACCESSIBILITY_EXPLAINER -> Route.SETTINGS
+                    Route.API_KEY, Route.GITHUB_TOKEN, Route.VOICE_PICKER, Route.ACCESSIBILITY_EXPLAINER -> Route.SETTINGS
                     Route.SETTINGS -> Route.HOME
                     Route.HOME -> Route.HOME
                 }
@@ -121,11 +123,13 @@ class MainActivity : ComponentActivity() {
 
                             Route.SETTINGS -> SettingsScreen(
                                 maskedApiKey = maskedKey,
+                                maskedGithubToken = maskedGithubToken,
                                 selectedVoice = selectedVoice,
                                 wakeWordEnabled = wakeWordEnabled,
                                 isDarkTheme = isDark,
                                 onBack = { route = Route.HOME },
                                 onOpenApiKey = { route = Route.API_KEY },
+                                onOpenGithubToken = { route = Route.GITHUB_TOKEN },
                                 onOpenVoicePicker = { route = Route.VOICE_PICKER },
                                 onToggleWakeWord = { enabled ->
                                     controller.prefs.setWakeWordEnabled(enabled)
@@ -147,6 +151,26 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onClear = {
                                     controller.prefs.clearApiKey()
+                                },
+                                onCancel = { route = Route.SETTINGS }
+                            )
+
+                            Route.GITHUB_TOKEN -> ApiKeyEntryView(
+                                initialKey = controller.prefs.getGithubToken().orEmpty(),
+                                title = "github token",
+                                placeholder = "paste github pat (repo scope)",
+                                onTest = { token ->
+                                    val user = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.jarvis.assistant.tools.GitHubAgentTools.testTokenSync(token)
+                                    }
+                                    if (!user.isNullOrBlank()) "ok (@$user)" else "failed"
+                                },
+                                onSave = { token ->
+                                    controller.prefs.setGithubToken(token)
+                                    route = Route.SETTINGS
+                                },
+                                onClear = {
+                                    controller.prefs.clearGithubToken()
                                 },
                                 onCancel = { route = Route.SETTINGS }
                             )

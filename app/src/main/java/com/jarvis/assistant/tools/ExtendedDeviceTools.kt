@@ -18,6 +18,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -26,6 +27,7 @@ import com.jarvis.assistant.service.NovaNotificationListenerService
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -464,6 +466,96 @@ class ExtendedDeviceTools(private val context: Context) {
             ok("Opened YouTube results for '$q'.")
         }.getOrElse {
             fail("youtube_failed", it.message ?: "Could not open YouTube.")
+        }
+    }
+
+    fun openPlayStore(appName: String): JsonObject {
+        val q = appName.trim()
+        if (q.isEmpty()) return fail("invalid_arg", "App name is required.")
+        val encoded = URLEncoder.encode(q, "UTF-8")
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=$encoded&c=apps")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            appContext.startActivity(marketIntent)
+            ok("Opened Play Store search for '$q'. Use inspect_screen or scroll_and_tap to select the app.")
+        }.recoverCatching {
+            val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=$encoded&c=apps"))
+                .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            appContext.startActivity(webIntent)
+            ok("Opened Play Store web search for '$q'.")
+        }.getOrElse {
+            fail("playstore_failed", it.message ?: "Could not open Play Store.")
+        }
+    }
+
+    fun shareLatestMedia(mediaType: String, targetApp: String, caption: String): JsonObject {
+        val kind = mediaType.lowercase().trim().ifEmpty { "photo" }
+        val photoTools = PhotoEditorTools(appContext)
+        val uriAndMime: Pair<Uri, String>? = when (kind) {
+            "video" -> {
+                if (!photoTools.ensureMediaPermissions(forVideo = true)) {
+                    return fail("permission_denied", "Gallery video permission was denied.")
+                }
+                val list = photoTools.queryMedia(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, 20, isVideo = true)
+                val pick = list.firstOrNull { it.name.startsWith("Nova_", ignoreCase = true) } ?: list.firstOrNull()
+                pick?.let { it.uri to "video/mp4" }
+            }
+            "zip", "project_zip", "project" -> {
+                val exportDir = File(appContext.cacheDir, "exports")
+                val latestZip = exportDir.listFiles { f -> f.isFile && f.name.endsWith(".zip", ignoreCase = true) }
+                    ?.maxByOrNull { it.lastModified() }
+                latestZip?.let {
+                    FileProvider.getUriForFile(appContext, "${appContext.packageName}.fileprovider", it) to "application/zip"
+                }
+            }
+            else -> {
+                if (!photoTools.ensureMediaPermissions(forVideo = false)) {
+                    return fail("permission_denied", "Gallery photo permission was denied.")
+                }
+                val list = photoTools.queryMedia(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, 20, isVideo = false)
+                val pick = list.firstOrNull { it.name.startsWith("Nova_", ignoreCase = true) } ?: list.firstOrNull()
+                pick?.let { it.uri to "image/jpeg" }
+            }
+        }
+
+        if (uriAndMime == null) {
+            return fail("media_not_found", "No recent $kind found to share.")
+        }
+
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = uriAndMime.second
+            putExtra(Intent.EXTRA_STREAM, uriAndMime.first)
+            if (caption.isNotBlank()) {
+                putExtra(Intent.EXTRA_TEXT, caption.trim())
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            when (targetApp.lowercase().trim()) {
+                "whatsapp" -> setPackage("com.whatsapp")
+                "gmail", "email" -> setPackage("com.google.android.gm")
+                "telegram" -> setPackage("org.telegram.messenger")
+            }
+        }
+
+        return runCatching {
+            if (targetApp.isNotBlank()) {
+                appContext.startActivity(shareIntent)
+            } else {
+                val chooser = Intent.createChooser(shareIntent, "Share via Nova").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appContext.startActivity(chooser)
+            }
+            ok("Opened share screen for latest $kind.")
+        }.recoverCatching {
+            shareIntent.setPackage(null)
+            val chooser = Intent.createChooser(shareIntent, "Share via Nova").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(chooser)
+            ok("Opened share sheet for latest $kind.")
+        }.getOrElse {
+            fail("share_failed", it.message ?: "Could not open share dialog.")
         }
     }
 

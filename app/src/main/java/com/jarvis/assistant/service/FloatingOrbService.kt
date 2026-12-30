@@ -40,6 +40,7 @@ class FloatingOrbService : Service() {
 
     private var windowManager: WindowManager? = null
     private var orbView: MiniOrbView? = null
+    private var dismissView: DismissZoneView? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var stateJob: Job? = null
     private var audioJob: Job? = null
@@ -73,6 +74,21 @@ class FloatingOrbService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val dismissSizePx = (64 * density).toInt()
+        val dismissParams = WindowManager.LayoutParams(
+            dismissSizePx,
+            dismissSizePx,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = (28 * density).toInt()
+        }
+        val dView = DismissZoneView(this).apply { visibility = View.GONE }
+        dismissView = dView
+        runCatching { wm.addView(dView, dismissParams) }
+
         val params = WindowManager.LayoutParams(
             sizePx,
             sizePx,
@@ -92,6 +108,13 @@ class FloatingOrbService : Service() {
         var touchY = 0f
         var moved = false
 
+        fun isInDismissZone(rawX: Float, rawY: Float): Boolean {
+            val metrics = resources.displayMetrics
+            val screenW = metrics.widthPixels
+            val screenH = metrics.heightPixels
+            return rawY > screenH * 0.80f && abs(rawX - screenW / 2f) < (96f * density)
+        }
+
         view.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -105,25 +128,29 @@ class FloatingOrbService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (abs(dx) > 8 || abs(dy) > 8) moved = true
+                    if (abs(dx) > 8 || abs(dy) > 8) {
+                        moved = true
+                        dView.visibility = View.VISIBLE
+                    }
                     params.x = initialX + dx
                     params.y = initialY + dy
+                    dView.setHighlighted(isInDismissZone(event.rawX, event.rawY))
                     runCatching { wm.updateViewLayout(view, params) }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dView.visibility = View.GONE
+                    dView.setHighlighted(false)
+                    if (!moved && event.action == MotionEvent.ACTION_UP) {
                         val openIntent = Intent(this, MainActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         }
                         runCatching { startActivity(openIntent) }
-                    } else {
-                        val screenH = resources.displayMetrics.heightPixels
-                        if (event.rawY > screenH * 0.85f) {
-                            getSharedPreferences("nova_floating_orb", Context.MODE_PRIVATE)
-                                .edit().putBoolean("enabled", false).apply()
-                            stopSelf()
-                        }
+                    } else if (moved && isInDismissZone(event.rawX, event.rawY)) {
+                        getSharedPreferences("nova_floating_orb", Context.MODE_PRIVATE)
+                            .edit().putBoolean("enabled", false).apply()
+                        JarvisController.getInstance(this).stopActiveSessionOnly()
+                        stopSelf()
                     }
                     true
                 }
@@ -165,8 +192,49 @@ class FloatingOrbService : Service() {
         orbView?.let { v ->
             runCatching { windowManager?.removeView(v) }
         }
+        dismissView?.let { v ->
+            runCatching { windowManager?.removeView(v) }
+        }
         orbView = null
+        dismissView = null
         super.onDestroy()
+    }
+
+    private class DismissZoneView(context: Context) : View(context) {
+        private var highlighted = false
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+        private val crossPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 5f
+            color = Color.WHITE
+        }
+
+        fun setHighlighted(active: Boolean) {
+            if (highlighted != active) {
+                highlighted = active
+                invalidate()
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = (minOf(width, height) / 2f) * if (highlighted) 0.94f else 0.78f
+            bgPaint.color = if (highlighted) Color.argb(235, 220, 48, 64) else Color.argb(190, 20, 24, 34)
+            ringPaint.color = if (highlighted) Color.parseColor("#FF7A86") else Color.argb(180, 255, 255, 255)
+            canvas.drawCircle(cx, cy, r, bgPaint)
+            canvas.drawCircle(cx, cy, r, ringPaint)
+
+            val arm = r * 0.34f
+            canvas.drawLine(cx - arm, cy - arm, cx + arm, cy + arm, crossPaint)
+            canvas.drawLine(cx - arm, cy + arm, cx + arm, cy - arm, crossPaint)
+        }
     }
 
     private class MiniOrbView(context: Context) : View(context) {

@@ -328,7 +328,7 @@ class LiveVoiceSession(
     }
 
     private fun shouldAutoAttachVision(toolName: String, result: JsonObject): Boolean {
-        val screenTools = setOf("inspect_screen", "tap", "tap_xy", "type_text", "scroll", "swipe")
+        val screenTools = setOf("inspect_screen", "tap", "tap_xy", "type_text", "scroll", "swipe", "scroll_and_tap")
         if (toolName !in screenTools) return false
         val err = result.get("error")?.asString.orEmpty()
         if (err == "blocked_app" || err == "accessibility_disabled" || err == "cancelled") return false

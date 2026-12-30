@@ -43,11 +43,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     maskedApiKey: String,
+    maskedGithubToken: String,
     selectedVoice: String,
     wakeWordEnabled: Boolean,
     isDarkTheme: Boolean,
     onBack: () -> Unit,
     onOpenApiKey: () -> Unit,
+    onOpenGithubToken: () -> Unit,
     onOpenVoicePicker: () -> Unit,
     onToggleWakeWord: (Boolean) -> Unit,
     onToggleTheme: (Boolean) -> Unit,
@@ -98,6 +100,14 @@ fun SettingsScreen(
             label = "api key",
             value = maskedApiKey,
             onClick = onOpenApiKey
+        )
+        HairlineDivider()
+
+        // Row 1b - github token
+        SettingsActionRow(
+            label = "github token",
+            value = maskedGithubToken,
+            onClick = onOpenGithubToken
         )
         HairlineDivider()
 

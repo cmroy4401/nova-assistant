@@ -425,6 +425,171 @@ object ToolDeclarations {
 
             add(
                 decl(
+                    "scroll_and_tap",
+                    "Find an item on screen by partial text/label, scroll down automatically if not visible yet, and tap it once found.",
+                    props = mapOf(
+                        "query" to prop("string", "Visible text or button label to find and tap"),
+                        "scroll_attempts" to prop("integer", "Max scroll-down steps 0..8 (default 4)"),
+                        "user_confirmed" to prop("boolean", "True only if user explicitly confirmed risky tap like Install/Download/Send")
+                    ),
+                    required = listOf("query")
+                )
+            )
+
+            add(
+                decl(
+                    "watch_screen",
+                    "Wait and watch the screen until loading finishes or target text appears (ideal for ChatGPT/Lovable replies, downloads, or page loads).",
+                    props = mapOf(
+                        "timeout_sec" to prop("integer", "Max seconds to watch 2..22 (default 10)"),
+                        "stop_when_text_contains" to prop("string", "Optional text to stop watching as soon as it appears on screen")
+                    )
+                )
+            )
+
+            add(
+                decl(
+                    "extract_screen_text",
+                    "Read all visible text from the active screen in reading order (useful for long ChatGPT replies, articles, movie lists, or errors).",
+                    props = mapOf(
+                        "max_chars" to prop("integer", "Max characters to return 500..6000 (default 3500)")
+                    )
+                )
+            )
+
+            add(
+                decl(
+                    "open_play_store",
+                    "Open Google Play Store directly on search results for an app.",
+                    props = mapOf("app_name" to prop("string", "App name to search in Play Store")),
+                    required = listOf("app_name")
+                )
+            )
+
+            add(
+                decl(
+                    "share_latest_media",
+                    "Share the latest photo/collage, edited video, or exported project ZIP to WhatsApp, Gmail, Telegram, or Android share sheet.",
+                    props = mapOf(
+                        "media_type" to prop("string", "photo, video, or project_zip", listOf("photo", "video", "project_zip")),
+                        "target_app" to prop("string", "Optional target app: whatsapp, gmail, telegram, or empty for chooser"),
+                        "caption" to prop("string", "Optional message caption")
+                    )
+                )
+            )
+
+            add(
+                decl(
+                    "save_project_file",
+                    "Write or update a code/website file (HTML, CSS, JS, Python, Kotlin, JSON, etc.) in a local Nova project workspace.",
+                    props = mapOf(
+                        "project" to prop("string", "Project folder slug (e.g. stock-dashboard)"),
+                        "file_path" to prop("string", "Relative file path (e.g. index.html, style.css, app.js)"),
+                        "content" to prop("string", "Complete file contents")
+                    ),
+                    required = listOf("project", "file_path", "content")
+                )
+            )
+
+            add(
+                decl(
+                    "read_project_file",
+                    "Read an existing file from a local Nova project workspace.",
+                    props = mapOf(
+                        "project" to prop("string", "Project folder name"),
+                        "file_path" to prop("string", "Relative file path")
+                    ),
+                    required = listOf("project", "file_path")
+                )
+            )
+
+            add(
+                decl(
+                    "list_projects",
+                    "List all saved Nova code/web projects, or list files inside a specific project.",
+                    props = mapOf("project" to prop("string", "Optional project name to list its files"))
+                )
+            )
+
+            add(
+                decl(
+                    "preview_web_project",
+                    "Start a local HTTP preview server and open a saved Nova web project directly in Chrome.",
+                    props = mapOf(
+                        "project" to prop("string", "Project folder name"),
+                        "entry_file" to prop("string", "Entry HTML file (default index.html)")
+                    ),
+                    required = listOf("project")
+                )
+            )
+
+            add(
+                decl(
+                    "export_project_zip",
+                    "Pack a Nova project into a .zip saved in Downloads/Nova and optionally open the share sheet.",
+                    props = mapOf(
+                        "project" to prop("string", "Project folder name"),
+                        "share" to prop("boolean", "True to also open Android share dialog")
+                    ),
+                    required = listOf("project")
+                )
+            )
+
+            add(
+                decl(
+                    "github_create_repo",
+                    "Create a new GitHub repository using the user's saved GitHub token (optionally enabling GitHub Pages).",
+                    props = mapOf(
+                        "name" to prop("string", "Repository name"),
+                        "description" to prop("string", "Optional short description"),
+                        "is_private" to prop("boolean", "True for private repo, false for public"),
+                        "enable_pages" to prop("boolean", "True to enable GitHub Pages on default branch")
+                    ),
+                    required = listOf("name")
+                )
+            )
+
+            add(
+                decl(
+                    "github_push_file",
+                    "Create or update a single file directly in a GitHub repository.",
+                    props = mapOf(
+                        "repo" to prop("string", "Repository name or owner/repo"),
+                        "file_path" to prop("string", "Target path inside repository (e.g. index.html)"),
+                        "content" to prop("string", "File contents"),
+                        "commit_message" to prop("string", "Commit message"),
+                        "branch" to prop("string", "Optional branch name")
+                    ),
+                    required = listOf("repo", "file_path", "content")
+                )
+            )
+
+            add(
+                decl(
+                    "github_push_project",
+                    "Push all files from a local Nova project workspace to a GitHub repository and optionally turn on GitHub Pages.",
+                    props = mapOf(
+                        "project" to prop("string", "Local Nova project name"),
+                        "repo" to prop("string", "Target GitHub repo name or owner/repo"),
+                        "commit_message" to prop("string", "Commit message"),
+                        "branch" to prop("string", "Optional branch name"),
+                        "enable_pages" to prop("boolean", "True to enable GitHub Pages after pushing")
+                    ),
+                    required = listOf("project", "repo")
+                )
+            )
+
+            add(
+                decl(
+                    "github_check_status",
+                    "Check GitHub Actions workflow runs and GitHub Pages live URL/status for a repository.",
+                    props = mapOf("repo" to prop("string", "Repository name or owner/repo")),
+                    required = listOf("repo")
+                )
+            )
+
+            add(
+                decl(
                     "remember_fact",
                     "Save a lasting fact, preference, or personal rule the user told you (e.g. favourite app, name, trading habit, or custom shortcut). Never save greetings or one-off commands.",
                     props = mapOf(
