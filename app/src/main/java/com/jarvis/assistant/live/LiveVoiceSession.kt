@@ -193,6 +193,7 @@ class LiveVoiceSession(
 
                 override fun onInputTranscription(text: String) {
                     markActivity()
+                    toolDispatcher.resetTaskState()
                     com.jarvis.assistant.service.JarvisController.getInstance(context)
                         .recordUserTranscript(text)
                 }

@@ -219,7 +219,7 @@ class ToolDispatcher(
     }
 
     companion object {
-        private const val MAX_STEPS = 25
+        private const val MAX_STEPS = 40
         private const val TOOL_TIMEOUT_SECONDS = 5L
         private const val MAX_AUDIT_ENTRIES = 50
     }

@@ -241,6 +241,67 @@ fun SettingsScreen(
             }
         )
         HairlineDivider()
+
+        // Row 10 - floating mini orb overlay
+        val overlayPrefs = remember(context) {
+            context.getSharedPreferences("nova_floating_orb", android.content.Context.MODE_PRIVATE)
+        }
+        var floatingOrbOn by remember { mutableStateOf(overlayPrefs.getBoolean("enabled", false)) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    val next = !floatingOrbOn
+                    if (next && !android.provider.Settings.canDrawOverlays(context)) {
+                        val intent = android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:${context.packageName}")
+                        )
+                        runCatching { context.startActivity(intent) }
+                    } else {
+                        floatingOrbOn = next
+                        overlayPrefs.edit().putBoolean("enabled", next).apply()
+                        if (next) {
+                            com.jarvis.assistant.service.FloatingOrbService.start(context)
+                        } else {
+                            com.jarvis.assistant.service.FloatingOrbService.stop(context)
+                        }
+                    }
+                }
+                .padding(vertical = 22.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "floating orb",
+                style = JarvisTypography.bodyLight,
+                color = palette.primary
+            )
+            MonochromeSwitch(
+                checked = floatingOrbOn,
+                onCheckedChange = { next ->
+                    if (next && !android.provider.Settings.canDrawOverlays(context)) {
+                        val intent = android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:${context.packageName}")
+                        )
+                        runCatching { context.startActivity(intent) }
+                    } else {
+                        floatingOrbOn = next
+                        overlayPrefs.edit().putBoolean("enabled", next).apply()
+                        if (next) {
+                            com.jarvis.assistant.service.FloatingOrbService.start(context)
+                        } else {
+                            com.jarvis.assistant.service.FloatingOrbService.stop(context)
+                        }
+                    }
+                }
+            )
+        }
+        HairlineDivider()
     }
 }
 

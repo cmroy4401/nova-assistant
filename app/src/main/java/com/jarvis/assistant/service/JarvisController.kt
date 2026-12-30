@@ -71,6 +71,11 @@ class JarvisController private constructor(context: Context) {
     fun recordNovaTranscript(text: String) {
         val cleaned = text.trim()
         if (cleaned.isEmpty()) return
+        if (cleaned.startsWith("Thinking Process:", ignoreCase = true) ||
+            cleaned.contains("**Analyze the user's request", ignoreCase = true) ||
+            cleaned.contains("**Review the tool history", ignoreCase = true) ||
+            cleaned.contains("**Draft the Hinglish response", ignoreCase = true)
+        ) return
         appendBubble(isUser = false, chunk = cleaned)
     }
 
