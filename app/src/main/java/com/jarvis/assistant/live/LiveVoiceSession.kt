@@ -66,6 +66,8 @@ class LiveVoiceSession(
     private var reconnectCount = 0
     @Volatile
     private var setupCompleted = false
+    @Volatile
+    private var lastPlaybackActiveMs = 0L
 
     private var client: GeminiLiveClient? = null
     private var silenceWatchJob: Job? = null
@@ -88,12 +90,21 @@ class LiveVoiceSession(
 
         val micStarted = micRecorder.start(
             onChunk = { pcm ->
-                if (active.get() && setupCompleted) {
-                    client?.sendAudioChunk(pcm)
+                if (!active.get() || !setupCompleted) return@start
+                val now = System.currentTimeMillis()
+                if (pcmPlayer.isPlaying()) {
+                    lastPlaybackActiveMs = now
+                    return@start
                 }
+                if (now - lastPlaybackActiveMs < ECHO_TAIL_GUARD_MS) {
+                    return@start
+                }
+                client?.sendAudioChunk(pcm)
             },
             onLevel = { level ->
-                if (level > SPEECH_ACTIVITY_THRESHOLD) {
+                val speaking = pcmPlayer.isPlaying() ||
+                    (System.currentTimeMillis() - lastPlaybackActiveMs < ECHO_TAIL_GUARD_MS)
+                if (!speaking && level > SPEECH_ACTIVITY_THRESHOLD) {
                     markActivity()
                 }
                 if (currentState == OrbState.LISTENING) {
@@ -312,6 +323,7 @@ class LiveVoiceSession(
 
     companion object {
         private const val SILENCE_TIMEOUT_MS = 45_000L
+        private const val ECHO_TAIL_GUARD_MS = 350L
         private const val SPEECH_ACTIVITY_THRESHOLD = 0.06f
         private const val MAX_RECONNECTS = 2
     }
