@@ -70,24 +70,35 @@ class WakeWordEngine(private val context: Context) {
 
             val thread = Thread({
                 val buffer = ByteArray(READ_BYTES)
+                val ringSize = SAMPLE_RATE * 3 / 2 // 1.5 seconds at 16 kHz
+                val ringBuffer = ShortArray(ringSize)
+                var ringPos = 0
+                var ringFilled = 0
+                val voiceManager = VoiceProfileManager(context)
                 while (running.get()) {
                     val read = record.read(buffer, 0, buffer.size)
                     if (read <= 0) {
                         if (running.get()) Thread.sleep(10)
                         continue
                     }
+                    // Append incoming PCM samples into the rolling 1.5s ring buffer
+                    val sampleCount = read / 2
+                    for (i in 0 until sampleCount) {
+                        val lo = buffer[i * 2].toInt() and 0xFF
+                        val hi = buffer[i * 2 + 1].toInt()
+                        ringBuffer[ringPos] = ((hi shl 8) or lo).toShort()
+                        ringPos = (ringPos + 1) % ringSize
+                        if (ringFilled < ringSize) ringFilled++
+                    }
                     // Ignore partialResult completely; only fire on finalized exact matches.
                     if (rec.acceptWaveForm(buffer, read)) {
                         val text = extractText(rec.result)
                         if (text in JarvisConstants.WAKE_PHRASES) {
-                            val sampleCount = read / 2
-                            val shortSample = ShortArray(sampleCount) { i ->
-                                val lo = buffer[i * 2].toInt() and 0xFF
-                                val hi = buffer[i * 2 + 1].toInt()
-                                ((hi shl 8) or lo).toShort()
+                            val recent = ShortArray(ringFilled) { idx ->
+                                val src = if (ringFilled < ringSize) idx else (ringPos + idx) % ringSize
+                                ringBuffer[src]
                             }
-                            val voiceMatch = VoiceProfileManager(context).isVoiceMatch(shortSample)
-                            if (voiceMatch) {
+                            if (voiceManager.isVoiceMatch(recent)) {
                                 running.set(false)
                                 onWakeDetected()
                                 break
