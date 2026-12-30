@@ -196,6 +196,10 @@ class LiveVoiceSession(
                     toolDispatcher.resetTaskState()
                     com.jarvis.assistant.service.JarvisController.getInstance(context)
                         .recordUserTranscript(text)
+                    val lower = text.trim().lowercase()
+                    if (SLEEP_PHRASES.any { lower.contains(it) }) {
+                        stop()
+                    }
                 }
 
                 override fun onOutputTranscription(text: String) {
@@ -327,5 +331,20 @@ class LiveVoiceSession(
         private const val ECHO_TAIL_GUARD_MS = 350L
         private const val SPEECH_ACTIVITY_THRESHOLD = 0.06f
         private const val MAX_RECONNECTS = 2
+        private val SLEEP_PHRASES = listOf(
+            "nova off",
+            "nova band",
+            "band ho jao",
+            "band ho ja",
+            "so jao",
+            "sleep nova",
+            "go to standby",
+            "stop listening",
+            "नोवा ऑफ",
+            "नोवा बंद",
+            "बंद हो जाओ",
+            "बंद हो जा",
+            "सो जाओ"
+        )
     }
 }
