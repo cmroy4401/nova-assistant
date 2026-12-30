@@ -82,13 +82,32 @@ class ScreenInspector(private val context: Context) {
         if (BlockedApps.isBlockedAppOrPackage(current.packageName, current.appName)) {
             return errorJson("blocked_app", "Sensitive app is blocked.")
         }
-        if (current.signature != prev.signature) {
+        val prevTarget = prev.elements.getOrNull(number - 1)
+        val target = if (current.signature != prev.signature) {
+            // Live-updating pages (e.g. Stock Pulse) change the whole-screen signature on every tick.
+            // If the requested button is still present with the same label at the same spot, tap it.
+            val samePkg = current.packageName == prev.packageName
+            val matched = if (samePkg) {
+                val byLabel = current.elements.filter { labelsMatch(it.label, label) }
+                when {
+                    byLabel.size == 1 -> byLabel.first()
+                    byLabel.isNotEmpty() && prevTarget != null -> byLabel.minByOrNull {
+                        kotlin.math.abs(it.bounds.centerX() - prevTarget.bounds.centerX()) +
+                            kotlin.math.abs(it.bounds.centerY() - prevTarget.bounds.centerY())
+                    }
+                    else -> null
+                }
+            } else null
+            if (matched == null) {
+                lastSnapshot = current
+                return errorJson("stale_screen", "Screen changed since last inspect; read the new list.")
+            }
             lastSnapshot = current
-            return errorJson("stale_screen", "Screen changed since last inspect; read the new list.")
+            matched
+        } else {
+            prevTarget
+                ?: return errorJson("stale_screen", "Element [$number] does not exist.")
         }
-
-        val target = prev.elements.getOrNull(number - 1)
-            ?: return errorJson("stale_screen", "Element [$number] does not exist.")
 
         if (!labelsMatch(target.label, label)) {
             return errorJson("label_mismatch", "Element [$number] is '${target.label}', not '$label'.")

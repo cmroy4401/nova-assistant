@@ -380,6 +380,24 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF3A1E24))
+                                .border(1.dp, Color(0xFFFF6B7A).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                                .clickable {
+                                    chatController.clearChatHistory()
+                                    copied = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "CLEAR",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFF8A96)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(accent.copy(alpha = 0.9f))
                                 .clickable { showChatHistory = false }
                                 .padding(horizontal = 14.dp, vertical = 6.dp)
