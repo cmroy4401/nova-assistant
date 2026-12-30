@@ -88,6 +88,14 @@ class LiveVoiceSession(
         updateState(OrbState.LISTENING)
         markActivity()
 
+        val voiceManager = com.jarvis.assistant.wake.VoiceProfileManager(context)
+        val ringSize = 16_000 // 1 second at 16 kHz
+        val ringBuffer = ShortArray(ringSize)
+        var ringPos = 0
+        var ringFilled = 0
+        var lastCheckMs = 0L
+        var lastMatchMs = 0L
+
         val micStarted = micRecorder.start(
             onChunk = { pcm ->
                 if (!active.get() || !setupCompleted) return@start
@@ -98,6 +106,29 @@ class LiveVoiceSession(
                 }
                 if (now - lastPlaybackActiveMs < ECHO_TAIL_GUARD_MS) {
                     return@start
+                }
+                if (voiceManager.isEnabled && voiceManager.isEnrolled) {
+                    val sampleCount = pcm.size / 2
+                    for (i in 0 until sampleCount) {
+                        val lo = pcm[i * 2].toInt() and 0xFF
+                        val hi = pcm[i * 2 + 1].toInt()
+                        ringBuffer[ringPos] = ((hi shl 8) or lo).toShort()
+                        ringPos = (ringPos + 1) % ringSize
+                        if (ringFilled < ringSize) ringFilled++
+                    }
+                    if (ringFilled >= 8_000 && now - lastCheckMs >= VOICE_CHECK_INTERVAL_MS) {
+                        lastCheckMs = now
+                        val recent = ShortArray(ringFilled) { idx ->
+                            val src = if (ringFilled < ringSize) idx else (ringPos + idx) % ringSize
+                            ringBuffer[src]
+                        }
+                        if (voiceManager.isVoiceMatch(recent)) {
+                            lastMatchMs = now
+                        }
+                    }
+                    if (now - lastMatchMs > VOICE_LOCK_HOLD_MS) {
+                        return@start
+                    }
                 }
                 client?.sendAudioChunk(pcm)
             },
@@ -329,6 +360,8 @@ class LiveVoiceSession(
     companion object {
         private const val SILENCE_TIMEOUT_MS = 45_000L
         private const val ECHO_TAIL_GUARD_MS = 350L
+        private const val VOICE_CHECK_INTERVAL_MS = 600L
+        private const val VOICE_LOCK_HOLD_MS = 1_500L
         private const val SPEECH_ACTIVITY_THRESHOLD = 0.06f
         private const val MAX_RECONNECTS = 2
         private val SLEEP_PHRASES = listOf(
