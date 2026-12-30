@@ -25,6 +25,9 @@ class ToolDispatcher(
 
     private val screenInspector = ScreenInspector(context.applicationContext)
     private val directTools = DirectTools(context.applicationContext)
+    private val extendedTools = ExtendedDeviceTools(context.applicationContext)
+    private val photoTools = PhotoEditorTools(context.applicationContext)
+    private val videoTools = VideoEditorTools(context.applicationContext)
     private val memoryStore = com.jarvis.assistant.data.NovaMemoryStore(context.applicationContext)
     private val executor = Executors.newSingleThreadExecutor()
 
@@ -49,7 +52,9 @@ class ToolDispatcher(
     fun isPhoneTaskTool(name: String): Boolean {
         return name in setOf(
             "inspect_screen", "look_at_screen", "tap", "tap_xy", "swipe", "type_text", "scroll", "press_key", "wait",
-            "open_app", "open_url", "call_contact"
+            "open_app", "open_url", "call_contact", "toggle_network_panel", "send_whatsapp", "send_sms",
+            "open_camera", "add_calendar_event", "play_youtube_direct", "edit_photo", "create_collage",
+            "edit_video", "photos_to_video"
         )
     }
 
@@ -155,6 +160,90 @@ class ToolDispatcher(
                 userConfirmed = args.bool("user_confirmed", false)
             )
             "set_voice" -> handleSetVoice(args.str("name"))
+            "battery_status" -> extendedTools.batteryStatus()
+            "set_brightness" -> extendedTools.setBrightness(args.int("percent", 50))
+            "set_dnd" -> extendedTools.setDnd(args.bool("on", true))
+            "toggle_network_panel" -> extendedTools.toggleNetworkPanel(args.str("setting"))
+            "send_whatsapp" -> extendedTools.sendWhatsapp(
+                contactOrNumber = args.str("contact"),
+                message = args.str("message"),
+                userConfirmed = args.bool("user_confirmed", false)
+            )
+            "send_sms" -> extendedTools.sendSms(
+                contactOrNumber = args.str("contact"),
+                message = args.str("message"),
+                userConfirmed = args.bool("user_confirmed", false)
+            )
+            "read_notifications" -> extendedTools.readNotifications(args.int("limit", 8))
+            "open_camera" -> extendedTools.openCamera(args.str("mode", "photo"))
+            "get_weather" -> extendedTools.getWeather(args.str("city", "New Delhi"))
+            "web_search_summary" -> extendedTools.webSearchSummary(args.str("query"))
+            "manage_note" -> extendedTools.manageNote(
+                action = args.str("action"),
+                title = args.str("title"),
+                content = args.str("content")
+            )
+            "add_calendar_event" -> extendedTools.addCalendarEvent(
+                title = args.str("title"),
+                minutesFromNow = args.int("minutes_from_now", 60),
+                description = args.str("description")
+            )
+            "play_youtube_direct" -> extendedTools.playYoutubeDirect(args.str("query"))
+            "list_recent_media" -> photoTools.listRecentMedia(
+                type = args.str("type", "photo"),
+                limit = args.int("limit", 10)
+            )
+            "edit_photo" -> photoTools.editPhoto(
+                photoIndex = args.int("photo_index", 1),
+                nameQuery = args.str("name_query"),
+                brightness = args.int("brightness", 0),
+                contrast = args.int("contrast", 0),
+                saturation = args.int("saturation", 100),
+                warmth = args.int("warmth", 0),
+                filter = args.str("filter", "none"),
+                rotateDeg = args.int("rotate_deg", 0),
+                flip = args.str("flip", "none"),
+                aspectRatio = args.str("aspect_ratio", "original"),
+                blurRadius = args.int("blur_radius", 0),
+                vignette = args.bool("vignette", false),
+                overlayText = args.str("overlay_text"),
+                textColor = args.str("text_color", "white"),
+                textPosition = args.str("text_position", "bottom"),
+                borderPx = args.int("border_px", 0),
+                borderColor = args.str("border_color", "white")
+            )
+            "create_collage" -> photoTools.createCollage(
+                indicesCsv = args.str("indices"),
+                count = args.int("count", 4),
+                aspectRatio = args.str("aspect_ratio", "1:1"),
+                spacingPx = args.int("spacing_px", 14),
+                bgColor = args.str("bg_color", "black"),
+                titleText = args.str("title_text")
+            )
+            "edit_video" -> videoTools.editVideo(
+                indicesCsv = args.str("indices"),
+                videoIndex = args.int("video_index", 1),
+                nameQuery = args.str("name_query"),
+                startSec = args.float("start_sec", 0f),
+                endSec = args.float("end_sec", 0f),
+                speed = args.float("speed", 1f),
+                rotateDeg = args.int("rotate_deg", 0),
+                aspectRatio = args.str("aspect_ratio", "original"),
+                muteAudio = args.bool("mute_audio", false),
+                musicQuery = args.str("music_query"),
+                musicIndex = args.int("music_index", 0),
+                overlayText = args.str("overlay_text")
+            )
+            "photos_to_video" -> videoTools.photosToVideo(
+                indicesCsv = args.str("indices"),
+                count = args.int("count", 4),
+                secondsPerPhoto = args.float("seconds_per_photo", 3f),
+                aspectRatio = args.str("aspect_ratio", "9:16"),
+                musicQuery = args.str("music_query"),
+                musicIndex = args.int("music_index", 0),
+                overlayText = args.str("overlay_text")
+            )
+            "video_edit_status" -> videoTools.getEditStatus()
             "remember_fact" -> {
                 val key = args.str("key").trim()
                 val value = args.str("value").trim()
@@ -238,6 +327,13 @@ class ToolDispatcher(
     private fun JsonObject.long(key: String, default: Long = 0L): Long {
         val el = get(key) ?: return default
         return if (el.isJsonNull) default else runCatching { el.asLong }.getOrDefault(default)
+    }
+
+    private fun JsonObject.float(key: String, default: Float = 0f): Float {
+        val el = get(key) ?: return default
+        return if (el.isJsonNull) default else runCatching { el.asString.toFloat() }.getOrElse {
+            runCatching { el.asFloat }.getOrDefault(default)
+        }
     }
 
     private fun JsonObject.bool(key: String, default: Boolean = false): Boolean {

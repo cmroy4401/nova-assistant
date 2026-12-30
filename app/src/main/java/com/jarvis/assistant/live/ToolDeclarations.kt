@@ -209,6 +209,220 @@ object ToolDeclarations {
                 )
             )
 
+            add(decl("battery_status", "Check battery %, charging status, free storage GB, and free RAM MB."))
+
+            add(
+                decl(
+                    "set_brightness",
+                    "Set screen brightness percentage (1..100).",
+                    props = mapOf("percent" to prop("integer", "Brightness percent 1..100")),
+                    required = listOf("percent")
+                )
+            )
+
+            add(
+                decl(
+                    "set_dnd",
+                    "Turn Do Not Disturb / Silent mode on or off.",
+                    props = mapOf("on" to prop("boolean", "True for DND on, false for off")),
+                    required = listOf("on")
+                )
+            )
+
+            add(
+                decl(
+                    "toggle_network_panel",
+                    "Open quick Android settings panel for WiFi, Bluetooth, or Mobile Data so you can toggle it.",
+                    props = mapOf("setting" to prop("string", "Network setting", listOf("wifi", "bluetooth", "mobile_data"))),
+                    required = listOf("setting")
+                )
+            )
+
+            add(
+                decl(
+                    "send_whatsapp",
+                    "Prepare a WhatsApp message to a contact or phone number. Ask confirmation before passing user_confirmed=true.",
+                    props = mapOf(
+                        "contact" to prop("string", "Contact name or phone number"),
+                        "message" to prop("string", "Message text"),
+                        "user_confirmed" to prop("boolean", "True only after user confirms sending")
+                    ),
+                    required = listOf("contact", "message")
+                )
+            )
+
+            add(
+                decl(
+                    "send_sms",
+                    "Send an SMS text message to a contact or phone number. Ask confirmation before passing user_confirmed=true.",
+                    props = mapOf(
+                        "contact" to prop("string", "Contact name or phone number"),
+                        "message" to prop("string", "SMS text"),
+                        "user_confirmed" to prop("boolean", "True only after user confirms sending")
+                    ),
+                    required = listOf("contact", "message")
+                )
+            )
+
+            add(
+                decl(
+                    "read_notifications",
+                    "Read recent incoming phone notifications (WhatsApp, Gmail, SMS, etc.).",
+                    props = mapOf("limit" to prop("integer", "Number of notifications 1..15"))
+                )
+            )
+
+            add(
+                decl(
+                    "open_camera",
+                    "Open the device camera in photo or video mode.",
+                    props = mapOf("mode" to prop("string", "photo or video", listOf("photo", "video")))
+                )
+            )
+
+            add(
+                decl(
+                    "get_weather",
+                    "Get live current weather, rain chance, and min/max temperature for a city.",
+                    props = mapOf("city" to prop("string", "City name (e.g. Delhi, Mumbai)"))
+                )
+            )
+
+            add(
+                decl(
+                    "web_search_summary",
+                    "Search the web/Wikipedia and return a concise factual summary immediately without opening a browser.",
+                    props = mapOf("query" to prop("string", "Search query")) ,
+                    required = listOf("query")
+                )
+            )
+
+            add(
+                decl(
+                    "manage_note",
+                    "Create, list, or delete persistent voice notes.",
+                    props = mapOf(
+                        "action" to prop("string", "create, list, or delete", listOf("create", "list", "delete")),
+                        "title" to prop("string", "Note title"),
+                        "content" to prop("string", "Note body text")
+                    ),
+                    required = listOf("action")
+                )
+            )
+
+            add(
+                decl(
+                    "add_calendar_event",
+                    "Create a calendar event or reminder.",
+                    props = mapOf(
+                        "title" to prop("string", "Event title"),
+                        "minutes_from_now" to prop("integer", "Minutes from now to schedule (default 60)"),
+                        "description" to prop("string", "Optional details")
+                    ),
+                    required = listOf("title")
+                )
+            )
+
+            add(
+                decl(
+                    "play_youtube_direct",
+                    "Search and open a video or song directly in the YouTube app.",
+                    props = mapOf("query" to prop("string", "Video or song search query")),
+                    required = listOf("query")
+                )
+            )
+
+            add(
+                decl(
+                    "list_recent_media",
+                    "List recent photos, videos, or music files in the phone Gallery with 1-based index numbers.",
+                    props = mapOf(
+                        "type" to prop("string", "photo, video, or audio", listOf("photo", "video", "audio")),
+                        "limit" to prop("integer", "How many items to return (1..20)")
+                    )
+                )
+            )
+
+            add(
+                decl(
+                    "edit_photo",
+                    "Full on-device photo editor: adjust brightness/contrast/saturation/warmth, apply filters (bw, vintage, warm, cool, vivid, cinema), crop aspect_ratio, rotate/flip, blur, vignette, border, and overlay text, saving to Gallery (Pictures/Nova).",
+                    props = mapOf(
+                        "photo_index" to prop("integer", "1-based index from list_recent_media (default 1 = latest photo)"),
+                        "name_query" to prop("string", "Optional partial filename"),
+                        "brightness" to prop("integer", "-100..100 (default 0)"),
+                        "contrast" to prop("integer", "-100..100 (default 0)"),
+                        "saturation" to prop("integer", "0..200 (default 100)"),
+                        "warmth" to prop("integer", "-100..100 (default 0)"),
+                        "filter" to prop("string", "Filter preset", listOf("none", "bw", "vintage", "warm", "cool", "vivid", "cinema")),
+                        "rotate_deg" to prop("integer", "0, 90, 180, or 270"),
+                        "flip" to prop("string", "none, horizontal, or vertical", listOf("none", "horizontal", "vertical")),
+                        "aspect_ratio" to prop("string", "Crop ratio", listOf("original", "1:1", "4:5", "9:16", "16:9")),
+                        "blur_radius" to prop("integer", "Blur strength 0..25"),
+                        "vignette" to prop("boolean", "Add dark edge vignette"),
+                        "overlay_text" to prop("string", "Optional text to draw on the photo"),
+                        "text_color" to prop("string", "white, black, gold, cyan, red"),
+                        "text_position" to prop("string", "top, center, or bottom", listOf("top", "center", "bottom")),
+                        "border_px" to prop("integer", "Optional border thickness 0..80"),
+                        "border_color" to prop("string", "white, black, gold, dark")
+                    )
+                )
+            )
+
+            add(
+                decl(
+                    "create_collage",
+                    "Create a grid collage of 2 to 6 Gallery photos and save directly to Gallery (Pictures/Nova).",
+                    props = mapOf(
+                        "indices" to prop("string", "Comma-separated photo indices (e.g. '1,2,3,4'). Leave blank to use latest photos."),
+                        "count" to prop("integer", "Number of latest photos 2..6 (default 4)"),
+                        "aspect_ratio" to prop("string", "1:1, 4:5, 9:16, or 16:9", listOf("1:1", "4:5", "9:16", "16:9")),
+                        "spacing_px" to prop("integer", "Gap between photos 0..48 (default 14)"),
+                        "bg_color" to prop("string", "black, white, dark, gold, cyan"),
+                        "title_text" to prop("string", "Optional header text on collage")
+                    )
+                )
+            )
+
+            add(
+                decl(
+                    "edit_video",
+                    "Full on-device Media3 video editor: trim (start_sec..end_sec), merge multiple clips (indices), speed (0.25..4.0), rotate, crop aspect_ratio (9:16 Reel, 16:9, 1:1, 4:5), mute_audio, mix background music, and overlay_text, exporting MP4 to Gallery (Movies/Nova).",
+                    props = mapOf(
+                        "indices" to prop("string", "Comma-separated video indices to merge (e.g. '1,2')"),
+                        "video_index" to prop("integer", "1-based video index (default 1 = latest video)"),
+                        "name_query" to prop("string", "Optional partial video filename"),
+                        "start_sec" to prop("integer", "Trim start in seconds (default 0)"),
+                        "end_sec" to prop("integer", "Trim end in seconds (0 = full end)"),
+                        "speed" to prop("string", "Playback speed e.g. '0.5', '1.0', '1.5', '2.0'"),
+                        "rotate_deg" to prop("integer", "0, 90, 180, or 270"),
+                        "aspect_ratio" to prop("string", "original, 9:16, 16:9, 1:1, 4:5", listOf("original", "9:16", "16:9", "1:1", "4:5")),
+                        "mute_audio" to prop("boolean", "True to remove original audio"),
+                        "music_query" to prop("string", "Optional song/audio name to mix as background music"),
+                        "music_index" to prop("integer", "Optional 1-based audio index from list_recent_media('audio')"),
+                        "overlay_text" to prop("string", "Optional text watermark/title on video")
+                    )
+                )
+            )
+
+            add(
+                decl(
+                    "photos_to_video",
+                    "Create an MP4 slideshow/Reel video from 1..10 Gallery photos with optional background music and text overlay, saved to Movies/Nova.",
+                    props = mapOf(
+                        "indices" to prop("string", "Comma-separated photo indices (e.g. '1,2,3')"),
+                        "count" to prop("integer", "Number of latest photos 1..10 (default 4)"),
+                        "seconds_per_photo" to prop("integer", "Seconds per photo 1..10 (default 3)"),
+                        "aspect_ratio" to prop("string", "9:16, 16:9, 1:1, 4:5", listOf("9:16", "16:9", "1:1", "4:5")),
+                        "music_query" to prop("string", "Optional background song name"),
+                        "music_index" to prop("integer", "Optional 1-based audio index"),
+                        "overlay_text" to prop("string", "Optional title text")
+                    )
+                )
+            )
+
+            add(decl("video_edit_status", "Check status (exporting, done, error) and saved Gallery URI of the latest edit_video or photos_to_video export."))
+
             add(
                 decl(
                     "remember_fact",
