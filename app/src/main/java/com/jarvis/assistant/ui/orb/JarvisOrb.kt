@@ -242,6 +242,71 @@ fun JarvisOrb(
             }
         }
 
+        // 4b. Smooth radar sweep arc
+        rotate(degrees = rotOuter * 1.6f, pivot = Offset(cx, cy)) {
+            val sweepR = baseR * 0.88f
+            val sweepTopLeft = Offset(cx - sweepR, cy - sweepR)
+            val sweepSize = Size(sweepR * 2f, sweepR * 2f)
+            drawArc(
+                color = accent.copy(alpha = 0.22f),
+                startAngle = 0f,
+                sweepAngle = 55f,
+                useCenter = true,
+                topLeft = sweepTopLeft,
+                size = sweepSize
+            )
+            drawArc(
+                color = Color.White.copy(alpha = 0.55f),
+                startAngle = 52f,
+                sweepAngle = 3f,
+                useCenter = false,
+                topLeft = sweepTopLeft,
+                size = sweepSize,
+                style = Stroke(width = strokeMed * 0.7f, cap = StrokeCap.Round)
+            )
+        }
+
+        // 4c. Pulsing concentric energy wave ring
+        val waveProgress = ((rotOuter / 120f) % 1f + 1f) % 1f
+        val waveR = baseR * (0.36f + waveProgress * 0.62f)
+        drawCircle(
+            color = accent.copy(alpha = (1f - waveProgress) * 0.38f),
+            radius = waveR,
+            center = Offset(cx, cy),
+            style = Stroke(width = strokeThin * 1.2f)
+        )
+
+        // 4d. Orbiting energy particles
+        val particleCount = 8
+        for (i in 0 until particleCount) {
+            val orbitR = baseR * (if (i % 2 == 0) 0.94f else 0.76f)
+            val speed = if (i % 2 == 0) 1.3f else -1.8f
+            val angleDeg = i * (360f / particleCount) + rotOuter * speed
+            val rad = angleDeg * PI / 180.0
+            val px = cx + (cos(rad) * orbitR).toFloat()
+            val py = cy + (sin(rad) * orbitR).toFloat()
+            val pColor = if (i % 2 == 0) Color.White.copy(alpha = 0.9f) else secondary.copy(alpha = 0.9f)
+            drawCircle(
+                color = pColor,
+                radius = strokeMed * (if (i % 2 == 0) 0.9f else 0.7f),
+                center = Offset(px, py)
+            )
+        }
+
+        // 4e. Cardinal HUD targeting ticks
+        val bracketIn = baseR * 0.96f
+        val bracketOut = baseR * 1.04f
+        for (i in 0 until 4) {
+            val rad = (i * 90.0) * PI / 180.0
+            drawLine(
+                color = accent.copy(alpha = 0.78f),
+                start = Offset(cx + (cos(rad) * bracketIn).toFloat(), cy + (sin(rad) * bracketIn).toFloat()),
+                end = Offset(cx + (cos(rad) * bracketOut).toFloat(), cy + (sin(rad) * bracketOut).toFloat()),
+                strokeWidth = strokeMed * 0.8f,
+                cap = StrokeCap.Round
+            )
+        }
+
         // 5. Crisp bright core sphere
         val coreR = baseR * (0.30f + smoothedAudio * 0.12f)
         drawCircle(

@@ -16,8 +16,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,9 +28,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.jarvis.assistant.data.NovaMemoryStore
 import com.jarvis.assistant.service.JarvisAccessibilityService
 import com.jarvis.assistant.ui.theme.JarvisTypography
 import com.jarvis.assistant.ui.theme.LocalJarvisPalette
+import com.jarvis.assistant.wake.VoiceProfileManager
+import kotlinx.coroutines.launch
 
 /**
  * Full-screen left-aligned monochrome settings with exactly 5 rows separated by 1 px hairlines.
@@ -53,6 +58,14 @@ fun SettingsScreen(
     var accessibilityOn by remember {
         mutableStateOf(JarvisAccessibilityService.isEnabled(context))
     }
+    val voiceManager = remember(context) { VoiceProfileManager(context) }
+    val memoryStore = remember(context) { NovaMemoryStore(context) }
+    val scope = rememberCoroutineScope()
+    var voiceSamples by remember { mutableIntStateOf(voiceManager.sampleCount) }
+    var voiceLockEnabled by remember { mutableStateOf(voiceManager.isEnabled) }
+    var recordingVoice by remember { mutableStateOf(false) }
+    var voiceStatus by remember { mutableStateOf("") }
+    var memoryCount by remember { mutableIntStateOf(memoryStore.getAllMemories().size) }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -130,6 +143,87 @@ fun SettingsScreen(
             label = "phone control",
             value = if (accessibilityOn) "on" else "off",
             onClick = onOpenPhoneControlExplainer
+        )
+        HairlineDivider()
+
+        // Row 6 - my voice lock toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    val next = !voiceLockEnabled
+                    voiceLockEnabled = next
+                    voiceManager.isEnabled = next
+                }
+                .padding(vertical = 22.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "my voice lock",
+                style = JarvisTypography.bodyLight,
+                color = palette.primary
+            )
+            MonochromeSwitch(
+                checked = voiceLockEnabled,
+                onCheckedChange = {
+                    voiceLockEnabled = it
+                    voiceManager.isEnabled = it
+                }
+            )
+        }
+        HairlineDivider()
+
+        // Row 7 - record voice sample
+        SettingsActionRow(
+            label = if (recordingVoice) "recording... speak hey nova" else "record my voice",
+            value = when {
+                recordingVoice -> "2s"
+                voiceStatus.isNotEmpty() -> voiceStatus
+                else -> "$voiceSamples/${VoiceProfileManager.MIN_SAMPLES}"
+            },
+            onClick = {
+                if (!recordingVoice) {
+                    recordingVoice = true
+                    voiceStatus = ""
+                    scope.launch {
+                        val ok = voiceManager.recordAndEnrollSample()
+                        voiceSamples = voiceManager.sampleCount
+                        voiceLockEnabled = voiceManager.isEnabled
+                        voiceStatus = if (ok) "saved ($voiceSamples)" else "retry"
+                        recordingVoice = false
+                    }
+                }
+            }
+        )
+        if (voiceSamples > 0) {
+            HairlineDivider()
+            SettingsActionRow(
+                label = "reset voice profile",
+                value = "clear",
+                onClick = {
+                    voiceManager.reset()
+                    voiceSamples = 0
+                    voiceLockEnabled = false
+                    voiceStatus = "cleared"
+                }
+            )
+        }
+        HairlineDivider()
+
+        // Row 8 - persistent memory
+        SettingsActionRow(
+            label = "nova memory",
+            value = if (memoryCount == 0) "empty" else "$memoryCount saved (clear)",
+            onClick = {
+                if (memoryCount > 0) {
+                    memoryStore.clear()
+                    memoryCount = 0
+                }
+            }
         )
         HairlineDivider()
     }
