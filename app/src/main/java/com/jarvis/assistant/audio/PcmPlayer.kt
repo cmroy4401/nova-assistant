@@ -39,7 +39,7 @@ class PcmPlayer(
         ).coerceAtLeast(SAMPLE_RATE / 5)
 
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 

@@ -25,7 +25,7 @@ class AudioSessionRouter(context: Context) {
         previousMode = audioManager.mode
 
         val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
@@ -36,7 +36,7 @@ class AudioSessionRouter(context: Context) {
         focusRequest = request
         audioManager.requestAudioFocus(request)
 
-        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        audioManager.mode = AudioManager.MODE_NORMAL
         routeSpeakerIfNoHeadset()
     }
 
