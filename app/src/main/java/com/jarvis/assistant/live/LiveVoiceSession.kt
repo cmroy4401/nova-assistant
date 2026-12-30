@@ -57,6 +57,7 @@ class LiveVoiceSession(
     private val active = AtomicBoolean(false)
     private val toolRunning = AtomicBoolean(false)
     private val pendingVoiceReconnect = AtomicBoolean(false)
+    private val greetedThisSession = AtomicBoolean(false)
 
     @Volatile
     private var currentState: OrbState = OrbState.LISTENING
@@ -74,6 +75,7 @@ class LiveVoiceSession(
 
     fun start() {
         if (!active.compareAndSet(false, true)) return
+        greetedThisSession.set(false)
         val apiKey = prefs.getApiKey()
         if (apiKey.isNullOrBlank()) {
             onError("add your api key in settings")
@@ -188,11 +190,16 @@ class LiveVoiceSession(
                     setupCompleted = true
                     reconnectCount = 0
                     markActivity()
-                    ChimePlayer.playConnectChime()
+                    val firstConnect = greetedThisSession.compareAndSet(false, true)
+                    if (firstConnect) {
+                        ChimePlayer.playConnectChime()
+                    }
                     if (!pcmPlayer.isPlaying() && !toolRunning.get()) {
                         updateState(OrbState.LISTENING)
                     }
-                    newClient.sendClientUserText("Hey Nova")
+                    if (firstConnect) {
+                        newClient.sendClientUserText("Hey Nova")
+                    }
                 }
 
                 override fun onAudioChunk(pcmBytes: ByteArray) {
@@ -392,7 +399,7 @@ class LiveVoiceSession(
     }
 
     companion object {
-        private const val SILENCE_TIMEOUT_MS = 45_000L
+        private const val SILENCE_TIMEOUT_MS = 300_000L
         private const val ECHO_TAIL_GUARD_MS = 350L
         private const val VOICE_CHECK_INTERVAL_MS = 600L
         private const val VOICE_LOCK_HOLD_MS = 1_500L

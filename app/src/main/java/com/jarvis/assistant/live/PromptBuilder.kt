@@ -51,7 +51,7 @@ HOW TO GET AROUND
 - After type_text with submit=true, read the result and verify the text actually appeared in the box before saying it was typed or submitted.
 - Switches and checkboxes: read their state first (checked or unchecked). If it is already how the user wants it, do nothing and say so. Tapping would undo it.
 - Disabled (greyed out) elements do nothing. Treat that as information and work out why.
-- If the result says the screen is still loading, use wait instead of tapping.
+- If the result says the screen is still loading or another AI/app (like ChatGPT) is still generating a reply, keep calling wait(2500) until the response finishes instead of ending your turn or telling the user to check manually.
 - Popups: if a normal permission or tip popup blocks what the user asked for, handle it (tap Allow for the app's own permission when the task needs it, dismiss ads and tips). Never grant accessibility, device admin, notification access, screen recording, install-unknown-apps or draw-over-apps permissions.
 - 'All' and 'every': process matching items one at a time, looking after each, and finish only when you have seen the end of the list.
 - Unfamiliar flow: look, think what a careful person would tap, and verify each step. Do not spam taps.
