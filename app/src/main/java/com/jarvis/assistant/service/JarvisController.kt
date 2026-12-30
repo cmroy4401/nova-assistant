@@ -44,12 +44,17 @@ class JarvisController private constructor(context: Context) {
     private val _orbState = MutableStateFlow(OrbState.STANDBY)
     val orbState: StateFlow<OrbState> = _orbState.asStateFlow()
 
-    data class ChatBubble(val isUser: Boolean, val text: String)
+    data class ChatBubble(val isUser: Boolean, val text: String, val timestamp: Long = System.currentTimeMillis())
+
+    private val chatHistoryStore by lazy { com.jarvis.assistant.data.ChatHistoryStore(appContext) }
+    private val memoryStore by lazy { com.jarvis.assistant.data.NovaMemoryStore(appContext) }
 
     private val _lastUserTranscript = MutableStateFlow("")
     val lastUserTranscript: StateFlow<String> = _lastUserTranscript.asStateFlow()
 
-    private val _chatBubbles = MutableStateFlow<List<ChatBubble>>(emptyList())
+    private val _chatBubbles = MutableStateFlow(
+        chatHistoryStore.getAll().map { ChatBubble(it.isUser, it.text, it.timestamp) }
+    )
     val chatBubbles: StateFlow<List<ChatBubble>> = _chatBubbles.asStateFlow()
 
     fun recordUserTranscript(text: String) {
@@ -57,6 +62,10 @@ class JarvisController private constructor(context: Context) {
         if (cleaned.isEmpty()) return
         _lastUserTranscript.value = cleaned
         appendBubble(isUser = true, chunk = cleaned)
+        // Save meaningful user phrases/commands to persistent LRU memory
+        if (cleaned.length >= 6) {
+            memoryStore.saveMemory(cleaned.take(36), cleaned)
+        }
     }
 
     fun recordNovaTranscript(text: String) {
@@ -65,20 +74,31 @@ class JarvisController private constructor(context: Context) {
         appendBubble(isUser = false, chunk = cleaned)
     }
 
+    fun clearChatHistory() {
+        chatHistoryStore.clear()
+        _chatBubbles.value = emptyList()
+        _lastUserTranscript.value = ""
+    }
+
     private fun appendBubble(isUser: Boolean, chunk: String) {
+        val now = System.currentTimeMillis()
         val current = _chatBubbles.value.toMutableList()
         if (current.isNotEmpty() && current.last().isUser == isUser) {
-            val prev = current.last().text
-            val merged = if (prev.endsWith(" ") || chunk.startsWith(".") || chunk.startsWith(",")) {
-                "$prev$chunk"
+            val prev = current.last()
+            val merged = if (prev.text.endsWith(" ") || chunk.startsWith(".") || chunk.startsWith(",")) {
+                "${prev.text}$chunk"
             } else {
-                "$prev $chunk"
+                "${prev.text} $chunk"
             }
-            current[current.lastIndex] = ChatBubble(isUser = isUser, text = merged.trim())
+            current[current.lastIndex] = ChatBubble(isUser = isUser, text = merged.trim(), timestamp = prev.timestamp)
         } else {
-            current.add(ChatBubble(isUser = isUser, text = chunk))
+            current.add(ChatBubble(isUser = isUser, text = chunk, timestamp = now))
         }
-        _chatBubbles.value = current.takeLast(4)
+        val capped = current.takeLast(200)
+        _chatBubbles.value = capped
+        chatHistoryStore.saveAll(
+            capped.map { com.jarvis.assistant.data.ChatHistoryStore.StoredMessage(it.isUser, it.text, it.timestamp) }
+        )
     }
 
     private val _audioLevel = MutableStateFlow(0f)

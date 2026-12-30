@@ -226,6 +226,21 @@ fun SettingsScreen(
             }
         )
         HairlineDivider()
+
+        // Row 9 - clear chat history
+        val chatController = remember(context) { com.jarvis.assistant.service.JarvisController.getInstance(context) }
+        var chatCount by remember { mutableIntStateOf(chatController.chatBubbles.value.size) }
+        SettingsActionRow(
+            label = "clear chat",
+            value = if (chatCount == 0) "empty" else "$chatCount msgs (clear)",
+            onClick = {
+                if (chatCount > 0) {
+                    chatController.clearChatHistory()
+                    chatCount = 0
+                }
+            }
+        )
+        HairlineDivider()
     }
 }
 

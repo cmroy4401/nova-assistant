@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
@@ -63,6 +65,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit
 ) {
     var debugVisible by remember { mutableStateOf(false) }
+    var showChatHistory by remember { mutableStateOf(false) }
     var debugState by remember { mutableStateOf<OrbState?>(null) }
     var debugAudio by remember { mutableFloatStateOf(0.4f) }
     var pulseEnabled by remember { mutableStateOf(true) }
@@ -129,29 +132,49 @@ fun HomeScreen(
                 color = accent
             )
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(accent.copy(alpha = 0.92f))
-                    .clickable(onClick = onOpenSettings)
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = "TOOLS",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.4.sp,
-                    color = Color(0xFF040811)
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF162436))
+                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .clickable { showChatHistory = true }
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "CHAT",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp,
+                        color = accent
+                    )
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(accent.copy(alpha = 0.92f))
+                        .clickable(onClick = onOpenSettings)
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "TOOLS",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.4.sp,
+                        color = Color(0xFF040811)
+                    )
+                }
             }
         }
 
-        // 1b. Screenshot-style live chat bubbles (User right, Nova left)
+        // 1b. Screenshot-style live chat bubbles (hidden automatically in STANDBY)
         val chatContext = LocalContext.current
         val chatController = remember(chatContext) { JarvisController.getInstance(chatContext) }
         val bubbles by chatController.chatBubbles.collectAsState()
-        if (bubbles.isNotEmpty()) {
+        if (effectiveState != OrbState.STANDBY && bubbles.isNotEmpty()) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
@@ -309,6 +332,110 @@ fun HomeScreen(
                     letterSpacing = 1.6.sp,
                     color = Color(0xFF040811)
                 )
+            }
+        }
+
+        // 4. Full scrollable Chat History overlay (opened via CHAT button)
+        if (showChatHistory) {
+            var copied by remember { mutableStateOf(false) }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xF5070B12))
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "CHAT HISTORY",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
+                        color = accent
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF162436))
+                                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .clickable {
+                                    val text = com.jarvis.assistant.data.ChatHistoryStore(chatContext).formatForCopy()
+                                    val cm = chatContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Nova Chat", text))
+                                    copied = true
+                                }
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (copied) "COPIED" else "COPY",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accent
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(accent.copy(alpha = 0.9f))
+                                .clickable { showChatHistory = false }
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "BACK",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF040811)
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                if (bubbles.isEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Text(
+                            text = "no chat yet — talk to nova",
+                            style = JarvisTypography.statusMono,
+                            color = Color(0xFF808080)
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(bubbles) { msg ->
+                            Row(
+                                horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(if (msg.isUser) Color(0xFF223644) else Color(0xFF332B24))
+                                        .border(
+                                            1.dp,
+                                            if (msg.isUser) accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.14f),
+                                            RoundedCornerShape(18.dp)
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = msg.text,
+                                        fontSize = 14.sp,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
