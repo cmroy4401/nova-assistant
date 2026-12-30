@@ -109,6 +109,13 @@ class FloatingOrbService : Service() {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         }
                         runCatching { startActivity(openIntent) }
+                    } else {
+                        val screenH = resources.displayMetrics.heightPixels
+                        if (event.rawY > screenH * 0.85f) {
+                            getSharedPreferences("nova_floating_orb", Context.MODE_PRIVATE)
+                                .edit().putBoolean("enabled", false).apply()
+                            stopSelf()
+                        }
                     }
                     true
                 }

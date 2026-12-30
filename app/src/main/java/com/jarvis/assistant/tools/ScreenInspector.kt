@@ -129,7 +129,26 @@ class ScreenInspector(private val context: Context) {
             return errorJson("tap_failed", "Could not tap '${target.label}'.")
         }
 
-        return settleAndRespond(service, prev.signature)
+        val firstResult = settleAndRespond(service, current.signature)
+        val changed = firstResult.get("screen_changed")?.asBoolean ?: false
+        if (!changed) {
+            // ACTION_CLICK can return true without navigating on Chrome links / toolbar buttons.
+            // Retry with a real finger-touch gesture at the element's center.
+            val cx = target.bounds.centerX().toFloat()
+            val cy = target.bounds.centerY().toFloat()
+            if (cx > 0f && cy > 0f) {
+                runOnServiceThread(service) {
+                    val path = Path().apply { moveTo(cx, cy) }
+                    val duration = if (longPress) 550L else 60L
+                    val gesture = GestureDescription.Builder()
+                        .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
+                        .build()
+                    service.dispatchGesture(gesture, null, null)
+                }
+                return settleAndRespond(service, current.signature)
+            }
+        }
+        return firstResult
     }
 
     fun typeText(
