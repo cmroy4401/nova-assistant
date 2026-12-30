@@ -36,11 +36,12 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("mdl", "fst", "int", "stats", "dubm", "ie", "mat", "conf")
+        noCompress += listOf("mdl", "fst", "int", "stats", "dubm", "ie", "mat", "conf", "onnx")
     }
 }
 
 dependencies {
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar"))))
     implementation(platform("androidx.compose:compose-bom:2024.10.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
