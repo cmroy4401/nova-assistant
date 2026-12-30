@@ -174,10 +174,21 @@ class LiveVoiceSession(
         client = newClient
 
         val memoryContext = com.jarvis.assistant.data.NovaMemoryStore(context).formatForPrompt()
+        val cloudRules = prefs.getCachedCloudRules()
+        val rulesUrl = prefs.getCloudRulesUrl()
+        if (!rulesUrl.isNullOrBlank()) {
+            scope.launch {
+                val fresh = com.jarvis.assistant.tools.SmartBrainAndMcpTools.fetchRulesSync(rulesUrl)
+                if (!fresh.isNullOrBlank()) {
+                    prefs.setCachedCloudRules(fresh)
+                }
+            }
+        }
         val prompt = PromptBuilder.build(
             userName = prefs.getUserName(),
             language = prefs.getLanguage(),
-            memoryContext = memoryContext
+            memoryContext = memoryContext,
+            cloudRules = cloudRules
         )
 
         newClient.connect(

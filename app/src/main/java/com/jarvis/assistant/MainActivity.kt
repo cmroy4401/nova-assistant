@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
         SETTINGS,
         API_KEY,
         GITHUB_TOKEN,
+        MCP_SERVER,
+        RULES_URL,
         VOICE_PICKER,
         ACCESSIBILITY_EXPLAINER
     }
@@ -87,6 +89,8 @@ class MainActivity : ComponentActivity() {
             val hasApiKey by controller.prefs.hasApiKeyFlow.collectAsState()
             val maskedKey by controller.prefs.maskedApiKeyFlow.collectAsState()
             val maskedGithubToken by controller.prefs.maskedGithubTokenFlow.collectAsState()
+            val mcpDisplay by controller.prefs.mcpDisplayFlow.collectAsState()
+            val rulesDisplay by controller.prefs.rulesDisplayFlow.collectAsState()
             val selectedVoice by controller.prefs.voiceFlow.collectAsState()
             val wakeWordEnabled by controller.prefs.wakeWordEnabledFlow.collectAsState()
             val transientError by controller.transientError.collectAsState()
@@ -95,7 +99,8 @@ class MainActivity : ComponentActivity() {
 
             BackHandler(enabled = route != Route.HOME) {
                 route = when (route) {
-                    Route.API_KEY, Route.GITHUB_TOKEN, Route.VOICE_PICKER, Route.ACCESSIBILITY_EXPLAINER -> Route.SETTINGS
+                    Route.API_KEY, Route.GITHUB_TOKEN, Route.MCP_SERVER, Route.RULES_URL,
+                    Route.VOICE_PICKER, Route.ACCESSIBILITY_EXPLAINER -> Route.SETTINGS
                     Route.SETTINGS -> Route.HOME
                     Route.HOME -> Route.HOME
                 }
@@ -124,12 +129,16 @@ class MainActivity : ComponentActivity() {
                             Route.SETTINGS -> SettingsScreen(
                                 maskedApiKey = maskedKey,
                                 maskedGithubToken = maskedGithubToken,
+                                mcpDisplay = mcpDisplay,
+                                rulesDisplay = rulesDisplay,
                                 selectedVoice = selectedVoice,
                                 wakeWordEnabled = wakeWordEnabled,
                                 isDarkTheme = isDark,
                                 onBack = { route = Route.HOME },
                                 onOpenApiKey = { route = Route.API_KEY },
                                 onOpenGithubToken = { route = Route.GITHUB_TOKEN },
+                                onOpenMcpServer = { route = Route.MCP_SERVER },
+                                onOpenRulesUrl = { route = Route.RULES_URL },
                                 onOpenVoicePicker = { route = Route.VOICE_PICKER },
                                 onToggleWakeWord = { enabled ->
                                     controller.prefs.setWakeWordEnabled(enabled)
@@ -171,6 +180,54 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onClear = {
                                     controller.prefs.clearGithubToken()
+                                },
+                                onCancel = { route = Route.SETTINGS }
+                            )
+
+                            Route.MCP_SERVER -> ApiKeyEntryView(
+                                initialKey = controller.prefs.getMcpServerUrl().orEmpty(),
+                                title = "mcp server",
+                                subtitle = "enter https://host/mcp or url|bearer_token",
+                                placeholder = "https://your-server/mcp",
+                                maskInput = false,
+                                onTest = { raw ->
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.jarvis.assistant.tools.SmartBrainAndMcpTools.testMcpUrlSync(raw)
+                                    }
+                                },
+                                onSave = { raw ->
+                                    controller.prefs.setMcpServerUrl(raw)
+                                    route = Route.SETTINGS
+                                },
+                                onClear = {
+                                    controller.prefs.clearMcpServerUrl()
+                                },
+                                onCancel = { route = Route.SETTINGS }
+                            )
+
+                            Route.RULES_URL -> ApiKeyEntryView(
+                                initialKey = controller.prefs.getCloudRulesUrl().orEmpty(),
+                                title = "rules url",
+                                subtitle = "raw gist/markdown url synced live into nova's rules.",
+                                placeholder = "https://gist.githubusercontent.com/.../raw",
+                                maskInput = false,
+                                onTest = { raw ->
+                                    val body = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.jarvis.assistant.tools.SmartBrainAndMcpTools.fetchRulesSync(raw)
+                                    }
+                                    if (!body.isNullOrBlank()) {
+                                        controller.prefs.setCachedCloudRules(body)
+                                        "ok (${body.length} chars)"
+                                    } else {
+                                        "failed"
+                                    }
+                                },
+                                onSave = { raw ->
+                                    controller.prefs.setCloudRulesUrl(raw)
+                                    route = Route.SETTINGS
+                                },
+                                onClear = {
+                                    controller.prefs.clearCloudRulesUrl()
                                 },
                                 onCancel = { route = Route.SETTINGS }
                             )

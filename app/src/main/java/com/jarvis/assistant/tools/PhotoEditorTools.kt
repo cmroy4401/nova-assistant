@@ -310,7 +310,7 @@ class PhotoEditorTools(private val context: Context) {
         return list[safeIdx]
     }
 
-    private fun decodeOrientedBitmap(uri: Uri, maxDim: Int): Bitmap? {
+    internal fun decodeOrientedBitmap(uri: Uri, maxDim: Int): Bitmap? {
         val cr = appContext.contentResolver
         val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }

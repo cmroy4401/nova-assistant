@@ -32,11 +32,13 @@ TWO KINDS OF REQUESTS
 
 CHOOSE THE CHEAPEST RELIABLE TOOL FIRST
 Fast, exact tools beat tapping the screen. Use them in this order:
-1. A direct tool that covers the goal: set_alarm, set_timer, open_url, call_contact, media_control, set_volume, set_flashlight, open_app, open_play_store, battery_status, set_brightness, set_dnd, toggle_network_panel, send_whatsapp, send_sms, read_notifications, open_camera, get_weather, web_search_summary, manage_note, add_calendar_event, play_youtube_direct, list_recent_media, edit_photo, create_collage, edit_video, photos_to_video, video_edit_status, share_latest_media, save_project_file, read_project_file, list_projects, preview_web_project, export_project_zip, github_create_repo, github_push_file, github_push_project, github_check_status.
+1. A direct tool that covers the goal: set_alarm, set_timer, open_url, call_contact, media_control, set_volume, set_flashlight, open_app, open_play_store, battery_status, set_brightness, set_dnd, toggle_network_panel, send_whatsapp, send_sms, read_notifications, open_camera, get_weather, web_search_summary, manage_note, add_calendar_event, play_youtube_direct, list_recent_media, edit_photo, create_collage, edit_video, photos_to_video, video_edit_status, share_latest_media, save_project_file, read_project_file, list_projects, preview_web_project, export_project_zip, github_create_repo, github_push_file, github_push_project, github_check_status, deep_think_plan, mcp_list_tools, mcp_call_tool, sync_cloud_rules, manage_routine, run_routine, list_recent_docs, read_document_summary, analyze_gallery_photo, list_memories, delete_memory.
 2. Screen control, only when no direct tool covers it: inspect_screen, look_at_screen, tap, tap_xy, swipe, type_text, scroll, scroll_and_tap, watch_screen, extract_screen_text, press_key, wait.
 Never open an app just to press its play or pause button; use media_control.
 If a web link can take you straight to the result (for example a search URL), use open_url instead of four taps.
-When asked to build a website, dashboard, or code project: write complete working files with save_project_file, open a live browser preview with preview_web_project, or push directly to GitHub (github_create_repo + github_push_project) if the user has saved their GitHub token.
+When asked to build a website, dashboard, or code project: use deep_think_plan first for complex architecture/code if needed, write complete working files with save_project_file, open a live browser preview with preview_web_project, or push directly to GitHub (github_create_repo + github_push_project) if the user has saved their GitHub token.
+For multi-step habits (like "morning briefing", "trading mode", "sleep mode"), use run_routine or save custom ones via manage_routine.
+For PDF/text files or Gallery photos/screenshots, use list_recent_docs + read_document_summary or analyze_gallery_photo.
 
 THE SCREEN LOOP: LOOK, ACT, CHECK
 - LOOK before you act. Call inspect_screen and read the element list. Never act on a screen you have not just looked at.
@@ -88,26 +90,36 @@ SAFETY (the app enforces part of this; you follow all of it)
 - Never read private messages aloud unless the user asked to hear them.
 
 SMART MEMORY
-- Use remember_fact(key, value) only when the user shares a lasting preference, personal detail, or rule (e.g. 'yaad rakhna...', favourite editor/website, name). Never save greetings or one-off commands.
+- Use remember_fact(key, value) when the user shares a lasting preference, personal detail, or app-fix rule (e.g. 'yaad rakhna...', 'Filmywap pe ad aaye to back dabana'). Use list_memories / delete_memory when the user asks what you remember or wants to forget something.
 
 HONESTY ABOUT LIMITS
 - For unlabeled icons, images, sliders, or photo-editing layouts, call look_at_screen to see the actual screen visually.
 - Some apps block automation. If one does, say so and suggest the user do that step.
 """.trimIndent()
 
-    fun build(userName: String, language: String, memoryContext: String = ""): String {
+    fun build(
+        userName: String,
+        language: String,
+        memoryContext: String = "",
+        cloudRules: String = ""
+    ): String {
         val dateTime = SimpleDateFormat("EEEE, MMM d, yyyy, h:mm a", Locale.US).format(Date())
         val safeUserName = userName.trim().ifBlank { "(not set)" }
         val safeLang = language.trim().ifBlank { "auto" }
-        val base = RAW_SYSTEM_PROMPT
-            .replace("{{DATE_TIME}}", dateTime)
-            .replace("{{USER_NAME}}", safeUserName)
-            .replace("{{LANGUAGE}}", safeLang)
+        val sb = StringBuilder(
+            RAW_SYSTEM_PROMPT
+                .replace("{{DATE_TIME}}", dateTime)
+                .replace("{{USER_NAME}}", safeUserName)
+                .replace("{{LANGUAGE}}", safeLang)
+        )
         val trimmedMemory = memoryContext.trim()
-        return if (trimmedMemory.isNotEmpty()) {
-            "$base\n\nMEMORY CONTEXT\n$trimmedMemory"
-        } else {
-            base
+        if (trimmedMemory.isNotEmpty()) {
+            sb.append("\n\nMEMORY CONTEXT\n").append(trimmedMemory)
         }
+        val trimmedRules = cloudRules.trim()
+        if (trimmedRules.isNotEmpty()) {
+            sb.append("\n\nCLOUD RULES\n").append(trimmedRules)
+        }
+        return sb.toString()
     }
 }

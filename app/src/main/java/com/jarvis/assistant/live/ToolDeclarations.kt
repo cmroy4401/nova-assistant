@@ -590,6 +590,120 @@ object ToolDeclarations {
 
             add(
                 decl(
+                    "deep_think_plan",
+                    "Use Gemini Pro Deep Reasoning Brain for complex coding architecture, multi-file website generation, debugging, or strategy planning.",
+                    props = mapOf(
+                        "task" to prop("string", "Detailed coding, architecture, or planning task"),
+                        "context" to prop("string", "Optional context, errors, or existing code"),
+                        "mode" to prop("string", "pro (deepest) or fast", listOf("pro", "fast"))
+                    ),
+                    required = listOf("task")
+                )
+            )
+
+            add(
+                decl(
+                    "mcp_list_tools",
+                    "List available remote tools on the user's configured MCP / HTTP agent server.",
+                    props = mapOf("server_url" to prop("string", "Optional MCP server URL override"))
+                )
+            )
+
+            add(
+                decl(
+                    "mcp_call_tool",
+                    "Invoke a remote tool on the user's configured MCP / HTTP agent server.",
+                    props = mapOf(
+                        "tool_name" to prop("string", "Exact MCP tool name"),
+                        "arguments_json" to prop("string", "JSON object string of arguments (e.g. '{\"cmd\":\"ls\"}')"),
+                        "server_url" to prop("string", "Optional MCP server URL override")
+                    ),
+                    required = listOf("tool_name")
+                )
+            )
+
+            add(
+                decl(
+                    "sync_cloud_rules",
+                    "Fetch and apply live behavior rules/instructions from the user's configured Cloud Rules URL (or pass a new raw URL) without updating the app.",
+                    props = mapOf("url" to prop("string", "Optional raw Gist/Markdown/JSON URL to fetch and save"))
+                )
+            )
+
+            add(
+                decl(
+                    "manage_routine",
+                    "Create, list, or delete multi-step voice routines (including built-in Morning Briefing, Trading Mode, Sleep Mode).",
+                    props = mapOf(
+                        "action" to prop("string", "create, list, or delete", listOf("create", "list", "delete")),
+                        "name" to prop("string", "Routine name (e.g. gym mode)"),
+                        "description" to prop("string", "What this routine should do"),
+                        "steps_json" to prop("string", "Optional JSON array of steps [{\"tool\":\"set_dnd\",\"args\":{\"on\":true}}]")
+                    ),
+                    required = listOf("action")
+                )
+            )
+
+            add(
+                decl(
+                    "run_routine",
+                    "Execute a saved or built-in multi-step routine by name (e.g. morning briefing, trading mode, sleep mode).",
+                    props = mapOf("name" to prop("string", "Routine name to run")),
+                    required = listOf("name")
+                )
+            )
+
+            add(
+                decl(
+                    "list_recent_docs",
+                    "List recent PDF, TXT, MD, CSV, and JSON documents accessible on the device.",
+                    props = mapOf("limit" to prop("integer", "Max documents to list 1..25 (default 12)"))
+                )
+            )
+
+            add(
+                decl(
+                    "read_document_summary",
+                    "Read a PDF (using on-device PdfRenderer + Vision) or text document and summarize or answer a question about it.",
+                    props = mapOf(
+                        "doc_index" to prop("integer", "1-based index from list_recent_docs (default 1)"),
+                        "name_query" to prop("string", "Partial filename to match"),
+                        "question" to prop("string", "Specific question or leave empty for summary")
+                    )
+                )
+            )
+
+            add(
+                decl(
+                    "analyze_gallery_photo",
+                    "Inspect and answer questions about an existing Gallery photo or screenshot (errors, text, charts, objects) using Gemini Vision.",
+                    props = mapOf(
+                        "photo_index" to prop("integer", "1-based index from list_recent_media('photo') (default 1)"),
+                        "name_query" to prop("string", "Optional filename search"),
+                        "question" to prop("string", "Question about the photo or screenshot")
+                    )
+                )
+            )
+
+            add(
+                decl(
+                    "list_memories",
+                    "List all saved persistent facts, preferences, and rules from Nova Memory.",
+                    props = emptyMap()
+                )
+            )
+
+            add(
+                decl(
+                    "delete_memory",
+                    "Delete a saved memory entry by its key name or 1-based index.",
+                    props = mapOf("key_or_index" to prop("string", "Memory key or 1-based index")),
+                    required = listOf("key_or_index")
+                )
+            )
+
+            add(
+                decl(
                     "remember_fact",
                     "Save a lasting fact, preference, or personal rule the user told you (e.g. favourite app, name, trading habit, or custom shortcut). Never save greetings or one-off commands.",
                     props = mapOf(

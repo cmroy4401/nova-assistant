@@ -40,6 +40,12 @@ class JarvisPreferences(context: Context) {
     private val _maskedGithubTokenFlow = MutableStateFlow(computeMaskedGithubToken())
     val maskedGithubTokenFlow: StateFlow<String> = _maskedGithubTokenFlow.asStateFlow()
 
+    private val _mcpDisplayFlow = MutableStateFlow(computeUrlDisplay(getMcpServerUrl()))
+    val mcpDisplayFlow: StateFlow<String> = _mcpDisplayFlow.asStateFlow()
+
+    private val _rulesDisplayFlow = MutableStateFlow(computeUrlDisplay(getCloudRulesUrl()))
+    val rulesDisplayFlow: StateFlow<String> = _rulesDisplayFlow.asStateFlow()
+
     private val _voiceFlow = MutableStateFlow(getVoice())
     val voiceFlow: StateFlow<String> = _voiceFlow.asStateFlow()
 
@@ -81,6 +87,46 @@ class JarvisPreferences(context: Context) {
     fun clearGithubToken() {
         securePrefs.edit().remove(KEY_GITHUB_TOKEN).apply()
         refreshGithubFlows()
+    }
+
+    fun getMcpServerUrl(): String? = securePrefs.getString(KEY_MCP_SERVER_URL, null)?.trim()?.ifBlank { null }
+
+    fun setMcpServerUrl(rawUrl: String) {
+        val cleaned = rawUrl.trim()
+        if (cleaned.isEmpty()) {
+            clearMcpServerUrl()
+            return
+        }
+        securePrefs.edit().putString(KEY_MCP_SERVER_URL, cleaned).apply()
+        _mcpDisplayFlow.value = computeUrlDisplay(cleaned)
+    }
+
+    fun clearMcpServerUrl() {
+        securePrefs.edit().remove(KEY_MCP_SERVER_URL).apply()
+        _mcpDisplayFlow.value = "not set"
+    }
+
+    fun getCloudRulesUrl(): String? = prefs.getString(KEY_CLOUD_RULES_URL, null)?.trim()?.ifBlank { null }
+
+    fun setCloudRulesUrl(rawUrl: String) {
+        val cleaned = rawUrl.trim()
+        if (cleaned.isEmpty()) {
+            clearCloudRulesUrl()
+            return
+        }
+        prefs.edit().putString(KEY_CLOUD_RULES_URL, cleaned).apply()
+        _rulesDisplayFlow.value = computeUrlDisplay(cleaned)
+    }
+
+    fun clearCloudRulesUrl() {
+        prefs.edit().remove(KEY_CLOUD_RULES_URL).remove(KEY_CLOUD_RULES_CACHE).apply()
+        _rulesDisplayFlow.value = "not set"
+    }
+
+    fun getCachedCloudRules(): String = prefs.getString(KEY_CLOUD_RULES_CACHE, "")?.trim().orEmpty()
+
+    fun setCachedCloudRules(text: String) {
+        prefs.edit().putString(KEY_CLOUD_RULES_CACHE, text.trim().take(4000)).apply()
     }
 
     fun getVoice(): String {
@@ -149,11 +195,23 @@ class JarvisPreferences(context: Context) {
         }
     }
 
+    private fun computeUrlDisplay(raw: String?): String {
+        val cleaned = raw?.substringBefore('|')?.trim().orEmpty()
+        if (cleaned.isEmpty()) return "not set"
+        return cleaned
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .take(22)
+    }
+
     companion object {
         private const val SECURE_PREFS_NAME = "jarvis_secure_prefs"
         private const val SETTINGS_PREFS_NAME = "jarvis_settings"
         private const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_GITHUB_TOKEN = "github_pat_token"
+        private const val KEY_MCP_SERVER_URL = "mcp_server_url"
+        private const val KEY_CLOUD_RULES_URL = "cloud_rules_url"
+        private const val KEY_CLOUD_RULES_CACHE = "cloud_rules_cache"
         private const val KEY_VOICE = "selected_voice"
         private const val KEY_WAKE_WORD = "wake_word_enabled"
         private const val KEY_DARK_THEME = "dark_theme"

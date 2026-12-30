@@ -41,7 +41,9 @@ import kotlinx.coroutines.launch
 fun ApiKeyEntryView(
     initialKey: String,
     title: String = "api key",
+    subtitle: String = "stored locally with hardware-backed encryption.",
     placeholder: String = "paste gemini api key",
+    maskInput: Boolean = true,
     onTest: (suspend (String) -> String)? = null,
     onSave: (String) -> Unit,
     onClear: () -> Unit,
@@ -68,7 +70,7 @@ fun ApiKeyEntryView(
         Spacer(modifier = Modifier.height(28.dp))
 
         Text(
-            text = "stored locally with hardware-backed encryption.",
+            text = subtitle,
             style = JarvisTypography.bodyLight,
             color = palette.secondary
         )
@@ -95,7 +97,7 @@ fun ApiKeyEntryView(
                     testStatus = null
                 },
                 singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (maskInput) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 textStyle = JarvisTypography.bodyLight.copy(color = palette.primary),
                 cursorBrush = SolidColor(palette.primary),
                 modifier = Modifier.fillMaxWidth()

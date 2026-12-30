@@ -107,6 +107,21 @@ class NovaMemoryStore(context: Context) {
         }.trim()
     }
 
+    fun deleteMemory(keyOrIndex: String): Boolean {
+        val q = keyOrIndex.trim()
+        if (q.isEmpty()) return false
+        val entries = getAllMemories().toMutableList()
+        val idx = q.toIntOrNull()?.let { it - 1 }
+        val removed = if (idx != null && idx in entries.indices) {
+            entries.removeAt(idx)
+            true
+        } else {
+            entries.removeAll { it.key.equals(q, ignoreCase = true) || it.key.contains(q, ignoreCase = true) }
+        }
+        if (removed) persist(entries)
+        return removed
+    }
+
     fun clear() {
         prefs.edit().remove(KEY_MEMORIES).apply()
     }

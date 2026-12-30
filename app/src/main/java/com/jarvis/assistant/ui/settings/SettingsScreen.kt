@@ -44,12 +44,16 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     maskedApiKey: String,
     maskedGithubToken: String,
+    mcpDisplay: String,
+    rulesDisplay: String,
     selectedVoice: String,
     wakeWordEnabled: Boolean,
     isDarkTheme: Boolean,
     onBack: () -> Unit,
     onOpenApiKey: () -> Unit,
     onOpenGithubToken: () -> Unit,
+    onOpenMcpServer: () -> Unit,
+    onOpenRulesUrl: () -> Unit,
     onOpenVoicePicker: () -> Unit,
     onToggleWakeWord: (Boolean) -> Unit,
     onToggleTheme: (Boolean) -> Unit,
@@ -108,6 +112,22 @@ fun SettingsScreen(
             label = "github token",
             value = maskedGithubToken,
             onClick = onOpenGithubToken
+        )
+        HairlineDivider()
+
+        // Row 1c - mcp server
+        SettingsActionRow(
+            label = "mcp server",
+            value = mcpDisplay,
+            onClick = onOpenMcpServer
+        )
+        HairlineDivider()
+
+        // Row 1d - cloud rules url
+        SettingsActionRow(
+            label = "rules url",
+            value = rulesDisplay,
+            onClick = onOpenRulesUrl
         )
         HairlineDivider()
 

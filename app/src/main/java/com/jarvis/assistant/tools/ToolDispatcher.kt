@@ -30,6 +30,9 @@ class ToolDispatcher(
     private val videoTools = VideoEditorTools(context.applicationContext)
     private val workspaceTools = CodeWorkspaceTools(context.applicationContext)
     private val githubTools = GitHubAgentTools(prefs, workspaceTools)
+    private val smartTools = SmartBrainAndMcpTools(prefs)
+    private val docVisionTools = DocAndVisionTools(context.applicationContext, prefs, photoTools)
+    private val routineStore = com.jarvis.assistant.data.NovaRoutineStore(context.applicationContext)
     private val memoryStore = com.jarvis.assistant.data.NovaMemoryStore(context.applicationContext)
     private val executor = Executors.newSingleThreadExecutor()
 
@@ -58,7 +61,7 @@ class ToolDispatcher(
             "open_app", "open_url", "open_play_store", "share_latest_media", "preview_web_project",
             "call_contact", "toggle_network_panel", "send_whatsapp", "send_sms",
             "open_camera", "add_calendar_event", "play_youtube_direct", "edit_photo", "create_collage",
-            "edit_video", "photos_to_video"
+            "edit_video", "photos_to_video", "run_routine"
         )
     }
 
@@ -109,7 +112,9 @@ class ToolDispatcher(
     private fun timeoutForTool(name: String): Long {
         return when (name) {
             "watch_screen", "scroll_and_tap", "github_create_repo", "github_push_file",
-            "github_push_project", "github_check_status", "get_weather", "web_search_summary" -> LONG_TOOL_TIMEOUT_SECONDS
+            "github_push_project", "github_check_status", "get_weather", "web_search_summary",
+            "deep_think_plan", "mcp_list_tools", "mcp_call_tool", "sync_cloud_rules",
+            "read_document_summary", "analyze_gallery_photo", "run_routine" -> LONG_TOOL_TIMEOUT_SECONDS
             else -> TOOL_TIMEOUT_SECONDS
         }
     }
@@ -314,6 +319,38 @@ class ToolDispatcher(
                 enablePages = args.bool("enable_pages", false)
             )
             "github_check_status" -> githubTools.checkStatus(args.str("repo"))
+            "deep_think_plan" -> smartTools.deepThinkPlan(
+                task = args.str("task"),
+                contextText = args.str("context"),
+                mode = args.str("mode", "pro")
+            )
+            "mcp_list_tools" -> smartTools.mcpListTools(args.str("server_url"))
+            "mcp_call_tool" -> smartTools.mcpCallTool(
+                toolName = args.str("tool_name"),
+                argumentsJson = args.str("arguments_json", "{}"),
+                serverUrlOverride = args.str("server_url")
+            )
+            "sync_cloud_rules" -> smartTools.syncCloudRules(args.str("url"))
+            "manage_routine" -> handleManageRoutine(
+                action = args.str("action"),
+                name = args.str("name"),
+                description = args.str("description"),
+                stepsJson = args.str("steps_json")
+            )
+            "run_routine" -> handleRunRoutine(args.str("name"))
+            "list_recent_docs" -> docVisionTools.listRecentDocs(args.int("limit", 12))
+            "read_document_summary" -> docVisionTools.readDocumentSummary(
+                docIndex = args.int("doc_index", 1),
+                nameQuery = args.str("name_query"),
+                question = args.str("question")
+            )
+            "analyze_gallery_photo" -> docVisionTools.analyzeGalleryPhoto(
+                photoIndex = args.int("photo_index", 1),
+                nameQuery = args.str("name_query"),
+                question = args.str("question")
+            )
+            "list_memories" -> handleListMemories()
+            "delete_memory" -> handleDeleteMemory(args.str("key_or_index"))
             "remember_fact" -> {
                 val key = args.str("key").trim()
                 val value = args.str("value").trim()
@@ -337,6 +374,111 @@ class ToolDispatcher(
                 }
             }
             else -> fail("unknown_tool", "Unknown tool: $name")
+        }
+    }
+
+    private fun handleManageRoutine(
+        action: String,
+        name: String,
+        description: String,
+        stepsJson: String
+    ): JsonObject {
+        return when (action.lowercase().trim()) {
+            "create", "save", "add" -> {
+                val ok = routineStore.saveRoutine(name, description, stepsJson)
+                if (ok) {
+                    JsonObject().apply {
+                        addProperty("ok", true)
+                        addProperty("routine", name.trim().lowercase())
+                        addProperty("message", "Saved routine '${name.trim()}'.")
+                    }
+                } else {
+                    fail("invalid_routine", "Provide routine name and description or steps_json.")
+                }
+            }
+            "list" -> {
+                val all = routineStore.listAll()
+                val arr = com.google.gson.JsonArray()
+                all.forEach { r ->
+                    arr.add(JsonObject().apply {
+                        addProperty("name", r.name)
+                        addProperty("description", r.description)
+                        addProperty("step_count", r.steps.size)
+                        addProperty("built_in", r.builtIn)
+                    })
+                }
+                JsonObject().apply {
+                    addProperty("ok", true)
+                    addProperty("count", all.size)
+                    add("routines", arr)
+                }
+            }
+            "delete", "remove" -> {
+                val removed = routineStore.deleteRoutine(name)
+                if (removed) {
+                    JsonObject().apply {
+                        addProperty("ok", true)
+                        addProperty("message", "Deleted custom routine '$name'.")
+                    }
+                } else {
+                    fail("routine_not_found", "Custom routine '$name' not found.")
+                }
+            }
+            else -> fail("invalid_action", "Use create, list, or delete.")
+        }
+    }
+
+    private fun handleRunRoutine(name: String): JsonObject {
+        val routine = routineStore.findRoutine(name)
+            ?: return fail("routine_not_found", "Routine '$name' not found. Available: ${routineStore.listAll().joinToString(", ") { it.name }}")
+
+        val stepResults = com.google.gson.JsonArray()
+        for (step in routine.steps) {
+            if (step.tool == "run_routine" || step.tool == "manage_routine") continue
+            val res = runCatching { executeTool(step.tool, step.args) }.getOrElse {
+                fail("step_error", it.message ?: "Failed")
+            }
+            stepResults.add(JsonObject().apply {
+                addProperty("tool", step.tool)
+                add("output", res)
+            })
+        }
+        return JsonObject().apply {
+            addProperty("ok", true)
+            addProperty("routine", routine.name)
+            addProperty("description", routine.description)
+            addProperty("steps_executed", stepResults.size())
+            add("results", stepResults)
+        }
+    }
+
+    private fun handleListMemories(): JsonObject {
+        val all = memoryStore.getAllMemories()
+        val arr = com.google.gson.JsonArray()
+        all.forEachIndexed { idx, m ->
+            arr.add(JsonObject().apply {
+                addProperty("index", idx + 1)
+                addProperty("key", m.key)
+                addProperty("value", m.value)
+                addProperty("uses", m.useCount)
+            })
+        }
+        return JsonObject().apply {
+            addProperty("ok", true)
+            addProperty("count", all.size)
+            add("memories", arr)
+        }
+    }
+
+    private fun handleDeleteMemory(keyOrIndex: String): JsonObject {
+        val removed = memoryStore.deleteMemory(keyOrIndex)
+        return if (removed) {
+            JsonObject().apply {
+                addProperty("ok", true)
+                addProperty("message", "Removed memory '$keyOrIndex'.")
+            }
+        } else {
+            fail("memory_not_found", "No memory matched '$keyOrIndex'.")
         }
     }
 
@@ -414,7 +556,7 @@ class ToolDispatcher(
     companion object {
         private const val MAX_STEPS = 40
         private const val TOOL_TIMEOUT_SECONDS = 8L
-        private const val LONG_TOOL_TIMEOUT_SECONDS = 25L
+        private const val LONG_TOOL_TIMEOUT_SECONDS = 35L
         private const val MAX_AUDIT_ENTRIES = 50
     }
 }
