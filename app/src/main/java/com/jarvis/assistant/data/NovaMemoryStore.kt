@@ -130,6 +130,6 @@ class NovaMemoryStore(context: Context) {
     companion object {
         private const val PREFS_NAME = "nova_persistent_memory"
         private const val KEY_MEMORIES = "memories_json"
-        private const val MAX_ENTRIES = 50
+        private const val MAX_ENTRIES = 500
     }
 }
