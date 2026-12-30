@@ -704,6 +704,15 @@ object ToolDeclarations {
 
             add(
                 decl(
+                    "ask_attached_file",
+                    "Inspect and answer questions about the file, photo, or video (up to 100 MB) the user currently attached in Chat.",
+                    props = mapOf("question" to prop("string", "What to inspect, read, summarize, or answer about the attached file")),
+                    required = listOf("question")
+                )
+            )
+
+            add(
+                decl(
                     "remember_fact",
                     "Save a lasting fact, preference, or personal rule the user told you (e.g. favourite app, name, trading habit, or custom shortcut). Never save greetings or one-off commands.",
                     props = mapOf(

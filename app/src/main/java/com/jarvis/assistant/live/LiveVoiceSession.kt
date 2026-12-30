@@ -27,6 +27,7 @@ class LiveVoiceSession(
     private val context: Context,
     private val prefs: JarvisPreferences,
     private val toolDispatcher: ToolDispatcher,
+    private val attachmentManager: com.jarvis.assistant.tools.AttachmentChatManager? = null,
     private val onStateChanged: (OrbState) -> Unit,
     private val onAudioLevel: (Float) -> Unit,
     private val onPhoneTaskRunning: (Boolean) -> Unit,
@@ -184,11 +185,15 @@ class LiveVoiceSession(
                 }
             }
         }
+        val attSummary = attachmentManager?.currentAttachment
+            ?.let { "${it.name} (${it.formattedSize()}, ${it.mimeType})" }
+            .orEmpty()
         val prompt = PromptBuilder.build(
             userName = prefs.getUserName(),
             language = prefs.getLanguage(),
             memoryContext = memoryContext,
-            cloudRules = cloudRules
+            cloudRules = cloudRules,
+            activeAttachmentSummary = attSummary
         )
 
         newClient.connect(

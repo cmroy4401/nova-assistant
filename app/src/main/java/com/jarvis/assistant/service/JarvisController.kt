@@ -33,9 +33,12 @@ class JarvisController private constructor(context: Context) {
     private val micExecutor = Executors.newSingleThreadExecutor()
 
     private val wakeWordEngine = WakeWordEngine(appContext)
+    val attachmentManager = com.jarvis.assistant.tools.AttachmentChatManager(appContext, prefs)
+    private val offlineHandler = com.jarvis.assistant.tools.OfflineCommandHandler(appContext)
     private val toolDispatcher = ToolDispatcher(
         context = appContext,
         prefs = prefs,
+        attachmentManager = attachmentManager,
         onVoiceSwitched = {
             activeSession?.requestVoiceReconnect()
         }
@@ -56,6 +59,86 @@ class JarvisController private constructor(context: Context) {
         chatHistoryStore.getAll().map { ChatBubble(it.isUser, it.text, it.timestamp) }
     )
     val chatBubbles: StateFlow<List<ChatBubble>> = _chatBubbles.asStateFlow()
+
+    private val _activeAttachment = MutableStateFlow<com.jarvis.assistant.tools.AttachmentChatManager.AttachedFile?>(null)
+    val activeAttachment: StateFlow<com.jarvis.assistant.tools.AttachmentChatManager.AttachedFile?> = _activeAttachment.asStateFlow()
+
+    private val _chatBusy = MutableStateFlow(false)
+    val chatBusy: StateFlow<Boolean> = _chatBusy.asStateFlow()
+
+    private val _attachmentStatus = MutableStateFlow<String?>(null)
+    val attachmentStatus: StateFlow<String?> = _attachmentStatus.asStateFlow()
+
+    fun attachChatFile(uri: android.net.Uri) {
+        scope.launch(Dispatchers.IO) {
+            _chatBusy.value = true
+            _attachmentStatus.value = "preparing / uploading file..."
+            val res = attachmentManager.prepareAttachment(uri)
+            res.onSuccess { att ->
+                _activeAttachment.value = att
+                _attachmentStatus.value = "${att.categoryLabel()}: ${att.name} (${att.formattedSize()})"
+            }.onFailure { err ->
+                val msg = err.message ?: "Could not attach file."
+                _attachmentStatus.value = msg
+                showTransientError(msg)
+            }
+            _chatBusy.value = false
+        }
+    }
+
+    fun clearChatAttachment() {
+        attachmentManager.clearAttachment()
+        _activeAttachment.value = null
+        _attachmentStatus.value = null
+    }
+
+    fun sendChatMessage(rawText: String) {
+        val text = rawText.trim()
+        val att = _activeAttachment.value
+        if (text.isEmpty() && att == null) return
+        if (_chatBusy.value) return
+
+        val displayUser = buildString {
+            if (att != null) {
+                append("[${att.categoryLabel()}: ${att.name} (${att.formattedSize()})]")
+                if (text.isNotEmpty()) append(" ")
+            }
+            append(text)
+        }
+        _lastUserTranscript.value = displayUser
+        appendBubble(isUser = true, chunk = displayUser)
+
+        scope.launch(Dispatchers.IO) {
+            _chatBusy.value = true
+            try {
+                if (!offlineHandler.isNetworkAvailable()) {
+                    val (handled, offReply) = offlineHandler.tryHandleOfflineCommand(text, speakReply = false)
+                    val msg = if (handled) {
+                        offReply
+                    } else {
+                        "Internet band hai. Offline me torch, battery, alarm, timer, volume, brightness, DND ya open app chalenge."
+                    }
+                    appendBubble(isUser = false, chunk = msg)
+                } else {
+                    val history = _chatBubbles.value.dropLast(1).map { it.isUser to it.text }
+                    val res = attachmentManager.sendTextChatTurn(text, history, toolDispatcher)
+                    _activeAttachment.value = attachmentManager.currentAttachment
+                    val reply = if (res.get("ok")?.asBoolean == true) {
+                        res.get("reply")?.asString.orEmpty().ifBlank { "Done." }
+                    } else {
+                        res.get("hint")?.asString ?: res.get("error")?.asString ?: "Could not send message."
+                    }
+                    appendBubble(isUser = false, chunk = reply)
+                }
+            } catch (t: Throwable) {
+                appendBubble(isUser = false, chunk = t.message ?: "Error processing request.")
+            } finally {
+                _chatBusy.value = false
+            }
+        }
+    }
+
+    fun runRoutineDirect(name: String): com.google.gson.JsonObject = toolDispatcher.runRoutineByName(name)
 
     fun recordUserTranscript(text: String) {
         val cleaned = text.trim()
@@ -162,6 +245,11 @@ class JarvisController private constructor(context: Context) {
                 showTransientError("mic permission needed")
                 return@execute
             }
+            if (!offlineHandler.isNetworkAvailable()) {
+                wakeWordEngine.stopSync()
+                runOfflineVoiceTurnLocked()
+                return@execute
+            }
             if (prefs.getApiKey().isNullOrBlank()) {
                 showTransientError("add your api key in settings")
                 return@execute
@@ -188,6 +276,7 @@ class JarvisController private constructor(context: Context) {
             activeSession?.stop()
             activeSession = null
             wakeWordEngine.stopSync()
+            offlineHandler.stopSpeaking()
             _orbState.value = OrbState.STANDBY
             _audioLevel.value = 0f
             _phoneTaskRunning.value = false
@@ -197,6 +286,10 @@ class JarvisController private constructor(context: Context) {
     private fun onWakePhraseDetected() {
         micExecutor.execute {
             wakeWordEngine.stopSync()
+            if (!offlineHandler.isNetworkAvailable()) {
+                runOfflineVoiceTurnLocked()
+                return@execute
+            }
             if (prefs.getApiKey().isNullOrBlank()) {
                 showTransientError("add your api key in settings")
                 if (prefs.isWakeWordEnabled() && hasRecordAudioPermission()) {
@@ -211,12 +304,30 @@ class JarvisController private constructor(context: Context) {
         }
     }
 
+    private fun runOfflineVoiceTurnLocked() {
+        offlineHandler.captureAndRunOfflineVoice(
+            onStateChanged = { state -> _orbState.value = state },
+            onAudioLevel = { level -> _audioLevel.value = level },
+            onTranscript = { userText, novaReply ->
+                if (userText.isNotBlank()) recordUserTranscript(userText)
+                if (novaReply.isNotBlank()) recordNovaTranscript(novaReply)
+            }
+        )
+        if (prefs.isWakeWordEnabled() && hasRecordAudioPermission()) {
+            wakeWordEngine.start(
+                onWakeDetected = { onWakePhraseDetected() },
+                onError = { err -> showTransientError(err) }
+            )
+        }
+    }
+
     private fun startLiveSessionInternal() {
         if (activeSession != null) return
         val session = LiveVoiceSession(
             context = appContext,
             prefs = prefs,
             toolDispatcher = toolDispatcher,
+            attachmentManager = attachmentManager,
             onStateChanged = { state -> _orbState.value = state },
             onAudioLevel = { level -> _audioLevel.value = level },
             onPhoneTaskRunning = { running ->

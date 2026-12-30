@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private enum class Route {
         HOME,
         SETTINGS,
+        WORKSPACE,
         API_KEY,
         GITHUB_TOKEN,
         MCP_SERVER,
@@ -96,9 +97,11 @@ class MainActivity : ComponentActivity() {
             val transientError by controller.transientError.collectAsState()
 
             var route by remember { mutableStateOf(Route.HOME) }
+            var workspaceReturnRoute by remember { mutableStateOf(Route.SETTINGS) }
 
             BackHandler(enabled = route != Route.HOME) {
                 route = when (route) {
+                    Route.WORKSPACE -> workspaceReturnRoute
                     Route.API_KEY, Route.GITHUB_TOKEN, Route.MCP_SERVER, Route.RULES_URL,
                     Route.VOICE_PICKER, Route.ACCESSIBILITY_EXPLAINER -> Route.SETTINGS
                     Route.SETTINGS -> Route.HOME
@@ -123,7 +126,11 @@ class MainActivity : ComponentActivity() {
                                 hasApiKey = hasApiKey,
                                 transientError = transientError,
                                 onOrbTap = { controller.toggleManualSession() },
-                                onOpenSettings = { route = Route.SETTINGS }
+                                onOpenSettings = { route = Route.SETTINGS },
+                                onOpenDashboard = {
+                                    workspaceReturnRoute = Route.HOME
+                                    route = Route.WORKSPACE
+                                }
                             )
 
                             Route.SETTINGS -> SettingsScreen(
@@ -149,7 +156,15 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onOpenPhoneControlExplainer = {
                                     route = Route.ACCESSIBILITY_EXPLAINER
+                                },
+                                onOpenWorkspace = {
+                                    workspaceReturnRoute = Route.SETTINGS
+                                    route = Route.WORKSPACE
                                 }
+                            )
+
+                            Route.WORKSPACE -> com.jarvis.assistant.ui.settings.WorkspaceDashboardView(
+                                onBack = { route = workspaceReturnRoute }
                             )
 
                             Route.API_KEY -> ApiKeyEntryView(

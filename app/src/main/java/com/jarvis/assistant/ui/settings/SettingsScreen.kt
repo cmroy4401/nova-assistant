@@ -57,7 +57,8 @@ fun SettingsScreen(
     onOpenVoicePicker: () -> Unit,
     onToggleWakeWord: (Boolean) -> Unit,
     onToggleTheme: (Boolean) -> Unit,
-    onOpenPhoneControlExplainer: () -> Unit
+    onOpenPhoneControlExplainer: () -> Unit,
+    onOpenWorkspace: () -> Unit = {}
 ) {
     val palette = LocalJarvisPalette.current
     val context = LocalContext.current
@@ -79,6 +80,7 @@ fun SettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 accessibilityOn = JarvisAccessibilityService.isEnabled(context)
+                memoryCount = memoryStore.getAllMemories().size
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -245,6 +247,14 @@ fun SettingsScreen(
                 }
             )
         }
+        HairlineDivider()
+
+        // Row 7b - workspace dashboard
+        SettingsActionRow(
+            label = "workspace",
+            value = "memory · projects · routines",
+            onClick = onOpenWorkspace
+        )
         HairlineDivider()
 
         // Row 8 - persistent memory

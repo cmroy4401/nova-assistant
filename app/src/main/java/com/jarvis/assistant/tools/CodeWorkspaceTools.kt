@@ -209,6 +209,18 @@ class CodeWorkspaceTools(private val context: Context) {
         }
     }
 
+    internal fun deleteProject(project: String): Boolean {
+        val dir = resolveProjectDir(project, create = false) ?: return false
+        return dir.deleteRecursively()
+    }
+
+    internal fun listProjectSummaries(): List<Pair<String, Int>> {
+        val dirs = projectsRoot.listFiles { f -> f.isDirectory }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+        return dirs.map { it.name to collectRelativeFiles(it).size }
+    }
+
     internal fun readAllProjectFiles(project: String): Pair<String, List<Pair<String, ByteArray>>>? {
         val projDir = resolveProjectDir(project, create = false) ?: return null
         val files = collectRelativeFiles(projDir)

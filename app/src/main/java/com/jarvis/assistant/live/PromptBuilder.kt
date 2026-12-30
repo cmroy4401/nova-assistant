@@ -32,7 +32,7 @@ TWO KINDS OF REQUESTS
 
 CHOOSE THE CHEAPEST RELIABLE TOOL FIRST
 Fast, exact tools beat tapping the screen. Use them in this order:
-1. A direct tool that covers the goal: set_alarm, set_timer, open_url, call_contact, media_control, set_volume, set_flashlight, open_app, open_play_store, battery_status, set_brightness, set_dnd, toggle_network_panel, send_whatsapp, send_sms, read_notifications, open_camera, get_weather, web_search_summary, manage_note, add_calendar_event, play_youtube_direct, list_recent_media, edit_photo, create_collage, edit_video, photos_to_video, video_edit_status, share_latest_media, save_project_file, read_project_file, list_projects, preview_web_project, export_project_zip, github_create_repo, github_push_file, github_push_project, github_check_status, deep_think_plan, mcp_list_tools, mcp_call_tool, sync_cloud_rules, manage_routine, run_routine, list_recent_docs, read_document_summary, analyze_gallery_photo, list_memories, delete_memory.
+1. A direct tool that covers the goal: set_alarm, set_timer, open_url, call_contact, media_control, set_volume, set_flashlight, open_app, open_play_store, battery_status, set_brightness, set_dnd, toggle_network_panel, send_whatsapp, send_sms, read_notifications, open_camera, get_weather, web_search_summary, manage_note, add_calendar_event, play_youtube_direct, list_recent_media, edit_photo, create_collage, edit_video, photos_to_video, video_edit_status, share_latest_media, save_project_file, read_project_file, list_projects, preview_web_project, export_project_zip, github_create_repo, github_push_file, github_push_project, github_check_status, deep_think_plan, mcp_list_tools, mcp_call_tool, sync_cloud_rules, manage_routine, run_routine, list_recent_docs, read_document_summary, analyze_gallery_photo, list_memories, delete_memory, ask_attached_file.
 2. Screen control, only when no direct tool covers it: inspect_screen, look_at_screen, tap, tap_xy, swipe, type_text, scroll, scroll_and_tap, watch_screen, extract_screen_text, press_key, wait.
 Never open an app just to press its play or pause button; use media_control.
 If a web link can take you straight to the result (for example a search URL), use open_url instead of four taps.
@@ -101,7 +101,8 @@ HONESTY ABOUT LIMITS
         userName: String,
         language: String,
         memoryContext: String = "",
-        cloudRules: String = ""
+        cloudRules: String = "",
+        activeAttachmentSummary: String = ""
     ): String {
         val dateTime = SimpleDateFormat("EEEE, MMM d, yyyy, h:mm a", Locale.US).format(Date())
         val safeUserName = userName.trim().ifBlank { "(not set)" }
@@ -119,6 +120,13 @@ HONESTY ABOUT LIMITS
         val trimmedRules = cloudRules.trim()
         if (trimmedRules.isNotEmpty()) {
             sb.append("\n\nCLOUD RULES\n").append(trimmedRules)
+        }
+        val trimmedAtt = activeAttachmentSummary.trim()
+        if (trimmedAtt.isNotEmpty()) {
+            sb.append("\n\nACTIVE ATTACHED FILE\n")
+                .append("The user has attached this file in Chat: ")
+                .append(trimmedAtt)
+                .append("\nWhen the user asks about this file, photo, or video, call ask_attached_file(question) to analyze it directly and stay focused on it.")
         }
         return sb.toString()
     }

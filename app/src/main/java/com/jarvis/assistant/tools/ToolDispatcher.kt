@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class ToolDispatcher(
     context: Context,
     private val prefs: JarvisPreferences,
+    private val attachmentManager: AttachmentChatManager? = null,
     private val onVoiceSwitched: (String) -> Unit
 ) {
 
@@ -114,10 +115,12 @@ class ToolDispatcher(
             "watch_screen", "scroll_and_tap", "github_create_repo", "github_push_file",
             "github_push_project", "github_check_status", "get_weather", "web_search_summary",
             "deep_think_plan", "mcp_list_tools", "mcp_call_tool", "sync_cloud_rules",
-            "read_document_summary", "analyze_gallery_photo", "run_routine" -> LONG_TOOL_TIMEOUT_SECONDS
+            "read_document_summary", "analyze_gallery_photo", "run_routine", "ask_attached_file" -> LONG_TOOL_TIMEOUT_SECONDS
             else -> TOOL_TIMEOUT_SECONDS
         }
     }
+
+    internal fun runRoutineByName(name: String): JsonObject = handleRunRoutine(name)
 
     fun getAuditSnapshot(): List<AuditEntry> = synchronized(auditLog) { auditLog.toList() }
 
@@ -351,6 +354,8 @@ class ToolDispatcher(
             )
             "list_memories" -> handleListMemories()
             "delete_memory" -> handleDeleteMemory(args.str("key_or_index"))
+            "ask_attached_file" -> attachmentManager?.askAttachedFile(args.str("question"))
+                ?: fail("no_attachment", "No file, photo, or video attached.")
             "remember_fact" -> {
                 val key = args.str("key").trim()
                 val value = args.str("value").trim()
@@ -556,7 +561,7 @@ class ToolDispatcher(
     companion object {
         private const val MAX_STEPS = 40
         private const val TOOL_TIMEOUT_SECONDS = 8L
-        private const val LONG_TOOL_TIMEOUT_SECONDS = 35L
+        private const val LONG_TOOL_TIMEOUT_SECONDS = 60L
         private const val MAX_AUDIT_ENTRIES = 50
     }
 }

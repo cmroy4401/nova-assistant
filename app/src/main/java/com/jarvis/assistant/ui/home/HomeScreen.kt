@@ -1,5 +1,8 @@
 package com.jarvis.assistant.ui.home
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,13 +17,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -38,9 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.assistant.service.JarvisController
@@ -51,8 +61,8 @@ import com.jarvis.assistant.ui.theme.JarvisTypography
 
 /**
  * Screenshot & 3s video inspired Home screen:
- * Top pill bar (NOVA + TOOLS), centered multi-color HUD Reactor Orb,
- * compact status line, and circular TALK button.
+ * Top pill bar (NOVA + CHAT + TOOLS), centered multi-color HUD Reactor Orb,
+ * compact status line, circular TALK button, and Chat overlay with text input + 100MB file attachments.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -62,7 +72,8 @@ fun HomeScreen(
     hasApiKey: Boolean,
     transientError: String?,
     onOrbTap: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenDashboard: () -> Unit = {}
 ) {
     var debugVisible by remember { mutableStateOf(false) }
     var showChatHistory by remember { mutableStateOf(false) }
@@ -174,6 +185,22 @@ fun HomeScreen(
         val chatContext = LocalContext.current
         val chatController = remember(chatContext) { JarvisController.getInstance(chatContext) }
         val bubbles by chatController.chatBubbles.collectAsState()
+        val activeAttachment by chatController.activeAttachment.collectAsState()
+        val chatBusy by chatController.chatBusy.collectAsState()
+        val attachmentStatus by chatController.attachmentStatus.collectAsState()
+        val filePickerLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                runCatching {
+                    chatContext.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                chatController.attachChatFile(uri)
+            }
+        }
         if (effectiveState != OrbState.STANDBY && bubbles.isNotEmpty()) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -335,13 +362,23 @@ fun HomeScreen(
             }
         }
 
-        // 4. Full scrollable Chat History overlay (opened via CHAT button)
+        // 4. Full scrollable Interactive Chat overlay (Text + 100MB File/Photo/Video + History)
         if (showChatHistory) {
             var copied by remember { mutableStateOf(false) }
+            var draftText by remember { mutableStateOf("") }
+            val listState = rememberLazyListState()
+
+            LaunchedEffect(bubbles.size) {
+                if (bubbles.isNotEmpty()) {
+                    listState.animateScrollToItem(bubbles.lastIndex)
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xF5070B12))
+                    .imePadding()
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 Row(
@@ -350,13 +387,31 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "CHAT HISTORY",
+                        text = "CHAT",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.6.sp,
                         color = accent
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF162436))
+                                .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .clickable {
+                                    showChatHistory = false
+                                    onOpenDashboard()
+                                }
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "DASH",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accent
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
@@ -368,7 +423,7 @@ fun HomeScreen(
                                     cm.setPrimaryClip(android.content.ClipData.newPlainText("Nova Chat", text))
                                     copied = true
                                 }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = if (copied) "COPIED" else "COPY",
@@ -386,7 +441,7 @@ fun HomeScreen(
                                     chatController.clearChatHistory()
                                     copied = false
                                 }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "CLEAR",
@@ -400,7 +455,7 @@ fun HomeScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(accent.copy(alpha = 0.9f))
                                 .clickable { showChatHistory = false }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = "BACK",
@@ -411,47 +466,169 @@ fun HomeScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
-                if (bubbles.isEmpty()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Text(
-                            text = "no chat yet — talk to nova",
-                            style = JarvisTypography.statusMono,
-                            color = Color(0xFF808080)
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(bubbles) { msg ->
-                            Row(
-                                horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(if (msg.isUser) Color(0xFF223644) else Color(0xFF332B24))
-                                        .border(
-                                            1.dp,
-                                            if (msg.isUser) accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.14f),
-                                            RoundedCornerShape(18.dp)
-                                        )
-                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (bubbles.isEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Text(
+                                text = "type, talk, or attach any file / video / photo (max 100MB)",
+                                style = JarvisTypography.statusMono,
+                                color = Color(0xFF808080),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(bubbles) { msg ->
+                                Row(
+                                    horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = msg.text,
-                                        fontSize = 14.sp,
-                                        color = Color.White
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(if (msg.isUser) Color(0xFF223644) else Color(0xFF332B24))
+                                            .border(
+                                                1.dp,
+                                                if (msg.isUser) accent.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.14f),
+                                                RoundedCornerShape(18.dp)
+                                            )
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = msg.text,
+                                            fontSize = 14.sp,
+                                            color = Color.White
+                                        )
+                                    }
                                 }
                             }
                         }
+                    }
+                }
+
+                // Active attachment banner (if any file/photo/video is attached or uploading)
+                val statusBanner = attachmentStatus
+                if (activeAttachment != null || !statusBanner.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF132030))
+                            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = activeAttachment?.let {
+                                "${it.categoryLabel()}: ${it.name} (${it.formattedSize()})"
+                            } ?: statusBanner.orEmpty(),
+                            fontSize = 12.sp,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (activeAttachment != null) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "✕",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFF8A96),
+                                modifier = Modifier
+                                    .clickable { chatController.clearChatAttachment() }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Bottom Chat Bar: [+ File] + [Text Input] + [SEND]
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF162436))
+                            .border(1.dp, accent.copy(alpha = 0.55f), CircleShape)
+                            .clickable(enabled = !chatBusy) {
+                                filePickerLauncher.launch(arrayOf("*/*"))
+                            }
+                    ) {
+                        Text(
+                            text = "+",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accent
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xFF101926))
+                            .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                    ) {
+                        if (draftText.isEmpty()) {
+                            Text(
+                                text = if (activeAttachment != null) "Ask about attached file..." else "Type message or attach file...",
+                                fontSize = 13.sp,
+                                color = Color(0xFF7B8B9E),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = draftText,
+                            onValueChange = { draftText = it },
+                            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                            cursorBrush = SolidColor(accent),
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                if (chatBusy) Color(0xFF283546) else accent.copy(alpha = 0.92f)
+                            )
+                            .clickable(enabled = !chatBusy && (draftText.isNotBlank() || activeAttachment != null)) {
+                                val msg = draftText
+                                draftText = ""
+                                chatController.sendChatMessage(msg)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 11.dp)
+                    ) {
+                        Text(
+                            text = if (chatBusy) "..." else "SEND",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (chatBusy) Color.White else Color(0xFF040811)
+                        )
                     }
                 }
             }
