@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
@@ -22,13 +23,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * Lightweight draggable floating mini Nova Orb overlay.
- * Shows Nova's live state color over other apps and opens Nova on tap.
+ * Draggable floating mini HUD Reactor Orb overlay.
+ * Matches Nova's main multi-color rotating HUD Reactor Orb and reacts to audioLevel.
  */
 class FloatingOrbService : Service() {
 
@@ -36,6 +42,8 @@ class FloatingOrbService : Service() {
     private var orbView: MiniOrbView? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var stateJob: Job? = null
+    private var audioJob: Job? = null
+    private var animJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,7 +64,7 @@ class FloatingOrbService : Service() {
         windowManager = wm
 
         val density = resources.displayMetrics.density
-        val sizePx = (52 * density).toInt()
+        val sizePx = (64 * density).toInt()
 
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -73,7 +81,7 @@ class FloatingOrbService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (20 * density).toInt()
+            x = (16 * density).toInt()
             y = (160 * density).toInt()
         }
 
@@ -132,10 +140,27 @@ class FloatingOrbService : Service() {
                 view.setOrbState(state)
             }
         }
+        audioJob = serviceScope.launch {
+            controller.audioLevel.collectLatest { level ->
+                view.setAudioLevel(level)
+            }
+        }
+        animJob = serviceScope.launch {
+            var lastMs = System.currentTimeMillis()
+            while (isActive) {
+                val now = System.currentTimeMillis()
+                val dt = ((now - lastMs).coerceIn(1L, 60L)) / 1000f
+                lastMs = now
+                view.advanceAnimation(dt)
+                delay(33L) // ~30 fps smooth HUD rotation
+            }
+        }
     }
 
     override fun onDestroy() {
         stateJob?.cancel()
+        audioJob?.cancel()
+        animJob?.cancel()
         serviceScope.cancel()
         orbView?.let { v ->
             runCatching { windowManager?.removeView(v) }
@@ -146,47 +171,115 @@ class FloatingOrbService : Service() {
 
     private class MiniOrbView(context: Context) : View(context) {
         private var currentState: OrbState = OrbState.STANDBY
-        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textAlign = Paint.Align.CENTER
-            isFakeBoldText = true
+        private var audioLevel: Float = 0f
+        private var smoothAudio: Float = 0f
+        private var elapsed: Float = 0f
+
+        private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
         }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val rect = RectF()
+
+        private val palette = intArrayOf(
+            Color.parseColor("#00E5FF"), // Cyan
+            Color.parseColor("#00FF9C"), // Emerald
+            Color.parseColor("#A3FF00"), // Lime
+            Color.parseColor("#FFD166"), // Gold
+            Color.parseColor("#FF5CA8")  // Pink
+        )
 
         fun setOrbState(state: OrbState) {
             currentState = state
+        }
+
+        fun setAudioLevel(level: Float) {
+            audioLevel = level.coerceIn(0f, 1f)
+        }
+
+        fun advanceAnimation(dt: Float) {
+            elapsed += dt
+            smoothAudio += (audioLevel - smoothAudio) * 0.25f
             invalidate()
+        }
+
+        private fun currentAccent(): Int {
+            val speed = when (currentState) {
+                OrbState.STANDBY -> 0.18f
+                OrbState.LISTENING -> 0.45f
+                OrbState.THINKING -> 0.70f
+                OrbState.SPEAKING -> 0.55f
+            }
+            val pos = (elapsed * speed) % palette.size
+            val idx0 = pos.toInt() % palette.size
+            val idx1 = (idx0 + 1) % palette.size
+            val f = pos - pos.toInt()
+            val c0 = palette[idx0]
+            val c1 = palette[idx1]
+            val r = (Color.red(c0) + (Color.red(c1) - Color.red(c0)) * f).toInt()
+            val g = (Color.green(c0) + (Color.green(c1) - Color.green(c0)) * f).toInt()
+            val b = (Color.blue(c0) + (Color.blue(c1) - Color.blue(c0)) * f).toInt()
+            return Color.rgb(r, g, b)
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val cx = width / 2f
             val cy = height / 2f
-            val r = (minOf(width, height) / 2f) - 4f
+            val maxR = (minOf(width, height) / 2f) - 4f
 
-            val accent = when (currentState) {
-                OrbState.STANDBY -> Color.parseColor("#00E5FF")
-                OrbState.LISTENING -> Color.parseColor("#00FF9C")
-                OrbState.THINKING -> Color.parseColor("#FFD166")
-                OrbState.SPEAKING -> Color.parseColor("#FF5CA8")
+            // Grow slightly when user speaks or Nova is active
+            val activeBoost = if (currentState != OrbState.STANDBY) 0.08f else 0f
+            val baseR = maxR * (0.82f + activeBoost + smoothAudio * 0.14f)
+
+            val accent = currentAccent()
+            val rotOuter = elapsed * (if (currentState == OrbState.THINKING) 110f else 48f)
+            val rotInner = -elapsed * (if (currentState == OrbState.SPEAKING) 95f else 60f)
+
+            // Dark translucent backing
+            fillPaint.color = Color.argb(205, 8, 13, 22)
+            canvas.drawCircle(cx, cy, baseR, fillPaint)
+
+            // Outer rotating 4 HUD arcs
+            val rOuter = baseR * 0.92f
+            rect.set(cx - rOuter, cy - rOuter, cx + rOuter, cy + rOuter)
+            arcPaint.color = accent
+            arcPaint.strokeWidth = maxR * 0.085f
+            for (i in 0 until 4) {
+                canvas.drawArc(rect, rotOuter + i * 90f + 12f, 56f, false, arcPaint)
             }
 
-            fillPaint.color = Color.argb(215, 10, 16, 26)
-            canvas.drawCircle(cx, cy, r, fillPaint)
+            // Inner counter-rotating ring + white highlight arcs
+            val rInner = baseR * 0.62f
+            rect.set(cx - rInner, cy - rInner, cx + rInner, cy + rInner)
+            arcPaint.color = Color.argb(130, Color.red(accent), Color.green(accent), Color.blue(accent))
+            arcPaint.strokeWidth = maxR * 0.04f
+            canvas.drawCircle(cx, cy, rInner, arcPaint)
 
-            ringPaint.color = accent
-            ringPaint.strokeWidth = 5f
-            canvas.drawCircle(cx, cy, r - 2f, ringPaint)
+            arcPaint.color = Color.argb(220, 255, 255, 255)
+            arcPaint.strokeWidth = maxR * 0.06f
+            for (i in 0 until 3) {
+                canvas.drawArc(rect, rotInner + i * 120f, 44f, false, arcPaint)
+            }
 
-            ringPaint.color = Color.argb(120, Color.red(accent), Color.green(accent), Color.blue(accent))
-            ringPaint.strokeWidth = 2f
-            canvas.drawCircle(cx, cy, r * 0.68f, ringPaint)
+            // 4 orbiting energy dots
+            dotPaint.color = Color.WHITE
+            val orbitR = baseR * 0.78f
+            for (i in 0 until 4) {
+                val rad = (rotOuter * 1.3f + i * 90f) * PI / 180.0
+                val dx = cx + (cos(rad) * orbitR).toFloat()
+                val dy = cy + (sin(rad) * orbitR).toFloat()
+                canvas.drawCircle(dx, dy, maxR * 0.045f, dotPaint)
+            }
 
-            textPaint.textSize = r * 0.85f
-            textPaint.color = accent
-            val yPos = cy - (textPaint.descent() + textPaint.ascent()) / 2f
-            canvas.drawText("N", cx, yPos, textPaint)
+            // Glowing center core
+            val coreR = baseR * (0.28f + smoothAudio * 0.14f)
+            fillPaint.color = accent
+            canvas.drawCircle(cx, cy, coreR, fillPaint)
+            fillPaint.color = Color.argb(215, 255, 255, 255)
+            canvas.drawCircle(cx, cy, coreR * 0.55f, fillPaint)
         }
     }
 

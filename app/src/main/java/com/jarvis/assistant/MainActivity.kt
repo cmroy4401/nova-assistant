@@ -185,6 +185,16 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         controller.syncWakeWordServiceState()
+        val orbEnabled = getSharedPreferences("nova_floating_orb", Context.MODE_PRIVATE)
+            .getBoolean("enabled", false)
+        if (orbEnabled && android.provider.Settings.canDrawOverlays(this)) {
+            com.jarvis.assistant.service.FloatingOrbService.start(this)
+        }
+    }
+
+    override fun onDestroy() {
+        com.jarvis.assistant.service.FloatingOrbService.stop(this)
+        super.onDestroy()
     }
 
     private fun requestStartupPermissions() {
