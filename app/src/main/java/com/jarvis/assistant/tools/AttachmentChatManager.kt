@@ -189,7 +189,8 @@ class AttachmentChatManager(
             language = prefs.getLanguage(),
             memoryContext = memoryContext,
             cloudRules = cloudRules,
-            activeAttachmentSummary = att?.let { "${it.name} (${it.formattedSize()}, ${it.mimeType})" }.orEmpty()
+            activeAttachmentSummary = att?.let { "${it.name} (${it.formattedSize()}, ${it.mimeType})" }.orEmpty(),
+            isTextChat = true
         )
         val systemPrompt = if (att != null) {
             "$basePrompt\n\nTEXT CHAT FILE FOCUS\nThe user attached '${att.name}' (${att.formattedSize()}, ${att.mimeType}). Focus specifically on THIS file/photo/video when answering. You can also call Nova tools if they ask for an action."
