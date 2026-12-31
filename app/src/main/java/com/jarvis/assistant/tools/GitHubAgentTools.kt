@@ -30,12 +30,19 @@ class GitHubAgentTools(
         name: String,
         description: String = "",
         isPrivate: Boolean = false,
-        enablePages: Boolean = false
+        enablePages: Boolean = false,
+        userConfirmed: Boolean = false
     ): JsonObject {
         val token = prefs.getGithubToken()
             ?: return fail("missing_github_token", "Ask the user to save their GitHub Personal Access Token in Settings > github token.")
         val repoSlug = name.trim().replace(Regex("""[^A-Za-z0-9_.-]+"""), "-").trim('-')
         if (repoSlug.isEmpty()) return fail("invalid_repo_name", "Provide a valid repository name.")
+        if (!userConfirmed) {
+            return fail(
+                "needs_confirmation",
+                "Ask the user to confirm creating GitHub repo '$repoSlug' (${if (isPrivate) "private" else "public"}) before passing user_confirmed=true."
+            )
+        }
 
         val bodyObj = JsonObject().apply {
             addProperty("name", repoSlug)
@@ -81,7 +88,8 @@ class GitHubAgentTools(
         filePath: String,
         content: String,
         commitMessage: String = "Update via Nova",
-        branch: String = ""
+        branch: String = "",
+        userConfirmed: Boolean = false
     ): JsonObject {
         val token = prefs.getGithubToken()
             ?: return fail("missing_github_token", "Ask the user to save their GitHub Personal Access Token in Settings > github token.")
@@ -89,6 +97,12 @@ class GitHubAgentTools(
             ?: return fail("invalid_repo", "Provide 'owner/repo' or repo name after saving GitHub token.")
         val cleanPath = filePath.trim().trimStart('/')
         if (cleanPath.isEmpty()) return fail("invalid_path", "Provide target file path in repo.")
+        if (!userConfirmed) {
+            return fail(
+                "needs_confirmation",
+                "Ask the user to confirm pushing '$cleanPath' to GitHub repo '$fullRepo' before passing user_confirmed=true."
+            )
+        }
 
         return runCatching {
             val res = putContentFile(
@@ -120,7 +134,8 @@ class GitHubAgentTools(
         repo: String,
         commitMessage: String = "Deploy project via Nova",
         branch: String = "",
-        enablePages: Boolean = false
+        enablePages: Boolean = false,
+        userConfirmed: Boolean = false
     ): JsonObject {
         val token = prefs.getGithubToken()
             ?: return fail("missing_github_token", "Ask the user to save their GitHub Personal Access Token in Settings > github token.")
@@ -128,6 +143,12 @@ class GitHubAgentTools(
             ?: return fail("project_not_found", "Local project '$project' has no files. Save files first with save_project_file.")
         val fullRepo = resolveFullRepo(token, repo.ifBlank { projectData.first })
             ?: return fail("invalid_repo", "Could not resolve GitHub repository '$repo'.")
+        if (!userConfirmed) {
+            return fail(
+                "needs_confirmation",
+                "Ask the user to confirm pushing ${projectData.second.size} files from '${projectData.first}' to '$fullRepo' before passing user_confirmed=true."
+            )
+        }
 
         var pushed = 0
         val errors = mutableListOf<String>()

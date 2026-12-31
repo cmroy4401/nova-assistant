@@ -313,16 +313,21 @@ class DocAndVisionTools(
     }
 
     private fun executeGeminiRest(apiKey: String, payload: JsonObject): String? {
-        val req = Request.Builder()
-            .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$apiKey")
-            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-        return runCatching {
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                SmartBrainAndMcpTools.extractGeminiCandidateText(resp.body?.string().orEmpty())
-            }
-        }.getOrNull()
+        val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+        for (model in com.jarvis.assistant.data.JarvisConstants.GEMINI_REST_CHAT_MODELS) {
+            val req = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+                .post(body)
+                .build()
+            val text = runCatching {
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    SmartBrainAndMcpTools.extractGeminiCandidateText(resp.body?.string().orEmpty())
+                }
+            }.getOrNull()
+            if (!text.isNullOrBlank()) return text
+        }
+        return null
     }
 
     private fun fail(error: String, hint: String): JsonObject = JsonObject().apply {

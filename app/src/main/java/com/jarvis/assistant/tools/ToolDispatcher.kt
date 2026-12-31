@@ -305,21 +305,24 @@ class ToolDispatcher(
                 name = args.str("name"),
                 description = args.str("description"),
                 isPrivate = args.bool("is_private", false),
-                enablePages = args.bool("enable_pages", false)
+                enablePages = args.bool("enable_pages", false),
+                userConfirmed = args.bool("user_confirmed", false)
             )
             "github_push_file" -> githubTools.pushFile(
                 repo = args.str("repo"),
                 filePath = args.str("file_path"),
                 content = args.str("content"),
                 commitMessage = args.str("commit_message", "Update via Nova"),
-                branch = args.str("branch")
+                branch = args.str("branch"),
+                userConfirmed = args.bool("user_confirmed", false)
             )
             "github_push_project" -> githubTools.pushProject(
                 project = args.str("project"),
                 repo = args.str("repo"),
                 commitMessage = args.str("commit_message", "Deploy project via Nova"),
                 branch = args.str("branch"),
-                enablePages = args.bool("enable_pages", false)
+                enablePages = args.bool("enable_pages", false),
+                userConfirmed = args.bool("user_confirmed", false)
             )
             "github_check_status" -> githubTools.checkStatus(args.str("repo"))
             "deep_think_plan" -> smartTools.deepThinkPlan(

@@ -538,12 +538,13 @@ object ToolDeclarations {
             add(
                 decl(
                     "github_create_repo",
-                    "Create a new GitHub repository using the user's saved GitHub token (optionally enabling GitHub Pages).",
+                    "Create a new GitHub repository using the user's saved GitHub token (optionally enabling GitHub Pages). Requires user_confirmed=true after asking the user.",
                     props = mapOf(
                         "name" to prop("string", "Repository name"),
                         "description" to prop("string", "Optional short description"),
                         "is_private" to prop("boolean", "True for private repo, false for public"),
-                        "enable_pages" to prop("boolean", "True to enable GitHub Pages on default branch")
+                        "enable_pages" to prop("boolean", "True to enable GitHub Pages on default branch"),
+                        "user_confirmed" to prop("boolean", "True ONLY after user explicitly confirms creating this repo")
                     ),
                     required = listOf("name")
                 )
@@ -552,13 +553,14 @@ object ToolDeclarations {
             add(
                 decl(
                     "github_push_file",
-                    "Create or update a single file directly in a GitHub repository.",
+                    "Create or update a single file directly in a GitHub repository. Requires user_confirmed=true after asking the user.",
                     props = mapOf(
                         "repo" to prop("string", "Repository name or owner/repo"),
                         "file_path" to prop("string", "Target path inside repository (e.g. index.html)"),
                         "content" to prop("string", "File contents"),
                         "commit_message" to prop("string", "Commit message"),
-                        "branch" to prop("string", "Optional branch name")
+                        "branch" to prop("string", "Optional branch name"),
+                        "user_confirmed" to prop("boolean", "True ONLY after user explicitly confirms pushing to GitHub")
                     ),
                     required = listOf("repo", "file_path", "content")
                 )
@@ -567,13 +569,14 @@ object ToolDeclarations {
             add(
                 decl(
                     "github_push_project",
-                    "Push all files from a local Nova project workspace to a GitHub repository and optionally turn on GitHub Pages.",
+                    "Push all files from a local Nova project workspace to a GitHub repository and optionally turn on GitHub Pages. Requires user_confirmed=true after asking the user.",
                     props = mapOf(
                         "project" to prop("string", "Local Nova project name"),
                         "repo" to prop("string", "Target GitHub repo name or owner/repo"),
                         "commit_message" to prop("string", "Commit message"),
                         "branch" to prop("string", "Optional branch name"),
-                        "enable_pages" to prop("boolean", "True to enable GitHub Pages after pushing")
+                        "enable_pages" to prop("boolean", "True to enable GitHub Pages after pushing"),
+                        "user_confirmed" to prop("boolean", "True ONLY after user explicitly confirms pushing project to GitHub")
                     ),
                     required = listOf("project", "repo")
                 )

@@ -234,21 +234,37 @@ class AttachmentChatManager(
                 add("tools", toolsArr)
             }
 
-            val req = Request.Builder()
-                .url("$GEMINI_REST_BASE/gemini-2.5-flash:generateContent?key=$apiKey")
-                .post(payload.toString().toRequestBody(JSON_MEDIA))
-                .build()
-
-            val respJson = runCatching {
-                chatClient.newCall(req).execute().use { resp ->
-                    val raw = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        return fail("gemini_http_${resp.code}", extractError(raw, "HTTP ${resp.code}"))
+            val body = payload.toString().toRequestBody(JSON_MEDIA)
+            var respJson: JsonObject? = null
+            var lastErr = "Request failed."
+            var lastCode = 0
+            for (model in com.jarvis.assistant.data.JarvisConstants.GEMINI_REST_CHAT_MODELS) {
+                val req = Request.Builder()
+                    .url("$GEMINI_REST_BASE/$model:generateContent?key=$apiKey")
+                    .post(body)
+                    .build()
+                val attempt = runCatching {
+                    chatClient.newCall(req).execute().use { resp ->
+                        val raw = resp.body?.string().orEmpty()
+                        if (resp.isSuccessful) {
+                            JsonParser.parseString(raw).asJsonObject
+                        } else {
+                            lastCode = resp.code
+                            lastErr = extractError(raw, "HTTP ${resp.code}")
+                            null
+                        }
                     }
-                    JsonParser.parseString(raw).asJsonObject
+                }.getOrElse {
+                    lastErr = it.message ?: "Network error"
+                    null
                 }
-            }.getOrElse {
-                return fail("network_error", it.message ?: "Request failed.")
+                if (attempt != null) {
+                    respJson = attempt
+                    break
+                }
+            }
+            if (respJson == null) {
+                return fail(if (lastCode > 0) "gemini_http_$lastCode" else "network_error", lastErr)
             }
 
             val candidateContent = respJson.getAsJsonArray("candidates")
@@ -430,16 +446,21 @@ class AttachmentChatManager(
     }
 
     private fun executeGenerateContentTextOnly(apiKey: String, payload: JsonObject): String? {
-        val req = Request.Builder()
-            .url("$GEMINI_REST_BASE/gemini-2.5-flash:generateContent?key=$apiKey")
-            .post(payload.toString().toRequestBody(JSON_MEDIA))
-            .build()
-        return runCatching {
-            chatClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                SmartBrainAndMcpTools.extractGeminiCandidateText(resp.body?.string().orEmpty())
-            }
-        }.getOrNull()
+        val body = payload.toString().toRequestBody(JSON_MEDIA)
+        for (model in com.jarvis.assistant.data.JarvisConstants.GEMINI_REST_CHAT_MODELS) {
+            val req = Request.Builder()
+                .url("$GEMINI_REST_BASE/$model:generateContent?key=$apiKey")
+                .post(body)
+                .build()
+            val text = runCatching {
+                chatClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    SmartBrainAndMcpTools.extractGeminiCandidateText(resp.body?.string().orEmpty())
+                }
+            }.getOrNull()
+            if (!text.isNullOrBlank()) return text
+        }
+        return null
     }
 
     private fun queryDisplayNameAndSize(uri: Uri): Pair<String, Long> {

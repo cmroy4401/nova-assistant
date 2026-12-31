@@ -30,9 +30,9 @@ class SmartBrainAndMcpTools(private val prefs: JarvisPreferences) {
             ?: return fail("missing_api_key", "Gemini API key is required.")
 
         val modelsToTry = if (mode.equals("fast", ignoreCase = true)) {
-            listOf("gemini-2.5-flash")
+            com.jarvis.assistant.data.JarvisConstants.GEMINI_REST_CHAT_MODELS
         } else {
-            listOf("gemini-2.5-pro", "gemini-2.5-flash")
+            com.jarvis.assistant.data.JarvisConstants.GEMINI_REST_PRO_MODELS
         }
 
         val prompt = buildString {
