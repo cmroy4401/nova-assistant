@@ -134,7 +134,7 @@ class ScreenAgentUnitTest {
     @Test
     fun blockedApps_protectsFinancialAndSensitiveInputs() {
         assertTrue(BlockedApps.isBlockedAppOrPackage("com.google.android.apps.nbu.paisa.user", "GPay"))
-        assertTrue(BlockedApps.isSensitiveTextInput(isPassword = true, fieldLabel = "Code", text = "1234"))
+        assertTrue(BlockedApps.isSensitiveTextInput(isPasswordNode = true, nodeLabel = "Code", textToType = "1234"))
         assertFalse(BlockedApps.isBlockedAppOrPackage("com.google.android.youtube", "YouTube"))
     }
 }
