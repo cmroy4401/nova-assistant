@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.jarvis.assistant"
+    namespace = "com.vision.assistant"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.jarvis.assistant"
+        applicationId = "com.vision.assistant"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

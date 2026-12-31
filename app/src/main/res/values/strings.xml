@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Nova</string>
-    <string name="accessibility_service_description">Lets Nova read on-screen elements and perform taps, text entry, and scrolling when you ask for phone control.</string>
+    <string name="app_name">Vision</string>
+    <string name="accessibility_service_description">Lets Vision read on-screen elements and perform taps, text entry, and scrolling when you ask for phone control.</string>
 </resources>

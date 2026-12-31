@@ -1,4 +1,4 @@
-name: Build Nova APK
+name: Build Vision APK
 
 on:
   push:
@@ -47,24 +47,24 @@ jobs:
         run: |
           gradle assembleRelease --stacktrace
           if [ -n "$KEYSTORE_BASE64" ]; then
-            printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > nova.keystore
+            printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > vision.keystore
             echo "Decoded keystore size:"
-            ls -la nova.keystore
+            ls -la vision.keystore
             KS_PASS="$KEYSTORE_PASSWORD"
             K_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
             ALIAS="${KEY_ALIAS:-nova}"
           else
-            keytool -genkey -v -keystore nova.keystore -alias nova -keyalg RSA -keysize 2048 -validity 10000 -storepass nova1234 -keypass nova1234 -dname "CN=Nova, OU=App, O=Nova, L=India, S=OD, C=IN"
-            KS_PASS="nova1234"
-            K_PASS="nova1234"
-            ALIAS="nova"
+            keytool -genkey -v -keystore vision.keystore -alias vision -keyalg RSA -keysize 2048 -validity 10000 -storepass vision1234 -keypass vision1234 -dname "CN=Vision, OU=App, O=Vision, L=India, S=OD, C=IN"
+            KS_PASS="vision1234"
+            K_PASS="vision1234"
+            ALIAS="vision"
           fi
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" 2>/dev/null | head -n 1)
-          "$APKSIGNER" sign --ks nova.keystore --ks-key-alias "$ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$K_PASS" --out app/build/outputs/apk/release/nova-signed.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$APKSIGNER" sign --ks vision.keystore --ks-key-alias "$ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$K_PASS" --out app/build/outputs/apk/release/vision-signed.apk app/build/outputs/apk/release/app-release-unsigned.apk
 
       - name: Upload Signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: nova-app
-          path: app/build/outputs/apk/release/nova-signed.apk
+          name: vision-app
+          path: app/build/outputs/apk/release/vision-signed.apk
           if-no-files-found: error

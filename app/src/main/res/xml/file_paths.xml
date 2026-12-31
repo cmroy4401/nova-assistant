@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path
-        name="nova_projects"
-        path="nova_projects/" />
+        name="vision_projects"
+        path="vision_projects/" />
     <cache-path
-        name="nova_exports"
+        name="vision_exports"
         path="exports/" />
 </paths>

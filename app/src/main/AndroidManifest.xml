@@ -52,7 +52,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Jarvis">
+        android:theme="@style/Theme.Vision">
 
         <activity
             android:name=".MainActivity"
@@ -71,12 +71,12 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
-            android:name=".service.JarvisForegroundService"
+            android:name=".service.VisionForegroundService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
         <service
-            android:name=".service.JarvisAccessibilityService"
+            android:name=".service.VisionAccessibilityService"
             android:exported="true"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
@@ -93,7 +93,7 @@
             android:exported="false" />
 
         <service
-            android:name=".service.NovaNotificationListenerService"
+            android:name=".service.VisionNotificationListenerService"
             android:exported="true"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
