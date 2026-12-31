@@ -45,13 +45,12 @@ class VisionAccessibilityService : AccessibilityService() {
     fun getInspectorHandler(): Handler? = serviceHandler
 
     /**
-     * Captures a live screenshot of the default display on Android 11+ (API 30+),
-     * scales it down to [maxWidth], compresses it to JPEG, and returns the bytes via [onResult].
+     * Captures a live ARGB_8888 software Bitmap of the default display on Android 11+ (API 30+),
+     * scaled to [maxWidth], and returns it via [onResult]. Caller should recycle the bitmap.
      */
-    fun takeScreenshotJpeg(
-        maxWidth: Int = 720,
-        quality: Int = 60,
-        onResult: (ByteArray?) -> Unit
+    fun takeScreenshotBitmap(
+        maxWidth: Int = 1080,
+        onResult: (android.graphics.Bitmap?) -> Unit
     ) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
             onResult(null)
@@ -63,15 +62,16 @@ class VisionAccessibilityService : AccessibilityService() {
                 mainExecutor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(result: ScreenshotResult) {
-                        val bytes = runCatching {
+                        val bmp = runCatching {
                             val hwBuffer = result.hardwareBuffer
                             val colorSpace = result.colorSpace
                             val raw = android.graphics.Bitmap.wrapHardwareBuffer(hwBuffer, colorSpace)
                             hwBuffer.close()
                             if (raw == null) return@runCatching null
-                            val soft = raw.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                            val soft = raw.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
                             raw.recycle()
-                            val scaled = if (soft.width > maxWidth && maxWidth > 0) {
+                            if (soft == null) return@runCatching null
+                            if (soft.width > maxWidth && maxWidth > 0) {
                                 val targetH = (soft.height.toFloat() * maxWidth / soft.width).toInt().coerceAtLeast(1)
                                 android.graphics.Bitmap.createScaledBitmap(soft, maxWidth, targetH, true).also {
                                     if (it !== soft) soft.recycle()
@@ -79,12 +79,8 @@ class VisionAccessibilityService : AccessibilityService() {
                             } else {
                                 soft
                             }
-                            val baos = java.io.ByteArrayOutputStream()
-                            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, baos)
-                            scaled.recycle()
-                            baos.toByteArray()
                         }.getOrNull()
-                        onResult(bytes)
+                        onResult(bmp)
                     }
 
                     override fun onFailure(errorCode: Int) {
@@ -94,6 +90,30 @@ class VisionAccessibilityService : AccessibilityService() {
             )
         } catch (_: Throwable) {
             onResult(null)
+        }
+    }
+
+    /**
+     * Captures a live screenshot of the default display on Android 11+ (API 30+),
+     * scales it down to [maxWidth], compresses it to JPEG, and returns the bytes via [onResult].
+     */
+    fun takeScreenshotJpeg(
+        maxWidth: Int = 1080,
+        quality: Int = 82,
+        onResult: (ByteArray?) -> Unit
+    ) {
+        takeScreenshotBitmap(maxWidth = maxWidth) { bmp ->
+            if (bmp == null) {
+                onResult(null)
+                return@takeScreenshotBitmap
+            }
+            val bytes = runCatching {
+                val baos = java.io.ByteArrayOutputStream()
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, baos)
+                baos.toByteArray()
+            }.getOrNull()
+            bmp.recycle()
+            onResult(bytes)
         }
     }
 

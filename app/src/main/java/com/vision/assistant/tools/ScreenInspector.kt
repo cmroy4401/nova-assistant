@@ -28,6 +28,9 @@ class ScreenInspector(private val context: Context) {
         val label: String,
         val flags: String,
         val position: String,
+        val centerX1000: Int,
+        val centerY1000: Int,
+        val viewIdHint: String,
         val bounds: Rect,
         val isClickable: Boolean,
         val isLongClickable: Boolean,
@@ -607,7 +610,7 @@ class ScreenInspector(private val context: Context) {
             } else {
                 ""
             }
-            val combinedText = rawText.ifBlank { rawDesc }.ifBlank { rawHint }
+            var combinedText = rawText.ifBlank { rawDesc }.ifBlank { rawHint }
                 .replace('\n', ' ')
                 .replace('\r', ' ')
                 .replace(Regex("""\s+"""), " ")
@@ -617,20 +620,28 @@ class ScreenInspector(private val context: Context) {
             val editable = node.isEditable
             val checkable = node.isCheckable
 
+            if (combinedText.isEmpty() && (clickable || editable || checkable)) {
+                combinedText = collectChildTextSummary(node)
+            }
+
             if (title.isEmpty() && combinedText.isNotEmpty() && !clickable && rect.top < screenH / 5) {
-                title = combinedText.take(60)
+                title = combinedText.take(80)
             }
 
             val meaningful = combinedText.isNotEmpty() || clickable || editable || checkable
             if (meaningful) {
                 val label = if (combinedText.isNotEmpty()) {
-                    combinedText.take(60)
+                    combinedText.take(100)
                 } else {
                     "(no label)"
                 }
                 val role = inferRole(className, clickable, editable, checkable)
                 val flags = buildFlags(node)
                 val pos = inferPosition(rect, screenW, screenH)
+                val cx1000 = (rect.centerX() * 1000f / screenW).toInt().coerceIn(0, 1000)
+                val cy1000 = (rect.centerY() * 1000f / screenH).toInt().coerceIn(0, 1000)
+                val rawId = node.viewIdResourceName?.substringAfterLast('/')?.trim().orEmpty()
+                val viewIdHint = if (rawId in IGNORED_VIEW_IDS) "" else rawId.take(28)
 
                 elements.add(
                     InspectedElement(
@@ -639,6 +650,9 @@ class ScreenInspector(private val context: Context) {
                         label = label,
                         flags = flags,
                         position = pos,
+                        centerX1000 = cx1000,
+                        centerY1000 = cy1000,
+                        viewIdHint = viewIdHint,
                         bounds = rect,
                         isClickable = clickable,
                         isLongClickable = node.isLongClickable,
@@ -850,6 +864,62 @@ class ScreenInspector(private val context: Context) {
         return result
     }
 
+    data class OverlayCaptureInfo(
+        val blocked: Boolean,
+        val snapshot: ScreenSnapshot?,
+        val screenW: Int,
+        val screenH: Int
+    )
+
+    /**
+     * Captures a fresh snapshot (respecting BlockedApps) for Set-of-Mark screenshot overlays.
+     */
+    fun captureOverlayInfo(): OverlayCaptureInfo {
+        val metrics = context.resources.displayMetrics
+        val w = metrics.widthPixels.coerceAtLeast(1)
+        val h = metrics.heightPixels.coerceAtLeast(1)
+        val service = VisionAccessibilityService.instance
+            ?: return OverlayCaptureInfo(blocked = false, snapshot = null, screenW = w, screenH = h)
+        var isBlocked = false
+        val snap = runOnServiceThread(service) {
+            val s = captureSnapshot(service)
+            if (s != null && BlockedApps.isBlockedAppOrPackage(s.packageName, s.appName)) {
+                isBlocked = true
+                null
+            } else {
+                s
+            }
+        }
+        if (isBlocked) {
+            lastSnapshot = null
+            return OverlayCaptureInfo(blocked = true, snapshot = null, screenW = w, screenH = h)
+        }
+        if (snap != null) lastSnapshot = snap
+        return OverlayCaptureInfo(blocked = false, snapshot = snap, screenW = w, screenH = h)
+    }
+
+    private fun collectChildTextSummary(node: AccessibilityNodeInfo, depth: Int = 0, out: MutableList<String> = ArrayList(4)): String {
+        if (depth > 3 || out.size >= 3) return out.joinToString(" · ").take(100)
+        for (i in 0 until node.childCount) {
+            if (out.size >= 3) break
+            val child = node.getChild(i) ?: continue
+            if (!child.isVisibleToUser) continue
+            val t = child.text?.toString().orEmpty()
+                .ifBlank { child.contentDescription?.toString().orEmpty() }
+                .replace('\n', ' ')
+                .replace('\r', ' ')
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+            if (t.isNotEmpty() && t !in out) {
+                out.add(t)
+            }
+            if (out.size < 3 && child.childCount > 0) {
+                collectChildTextSummary(child, depth + 1, out)
+            }
+        }
+        return out.joinToString(" · ").take(100)
+    }
+
     private fun snapshotToJson(
         snap: ScreenSnapshot,
         ok: Boolean,
@@ -861,7 +931,8 @@ class ScreenInspector(private val context: Context) {
         if (snap.scrollableAbove) sb.append("(more above)\n")
         for (el in snap.elements) {
             val flagPart = if (el.flags.isNotEmpty()) " ${el.flags}" else ""
-            sb.append("[${el.index}] ${el.role} \"${el.label}\"$flagPart ${el.position}\n")
+            val idPart = if (el.viewIdHint.isNotEmpty()) " id=${el.viewIdHint}" else ""
+            sb.append("[${el.index}] ${el.role} \"${el.label}\"$flagPart xy=(${el.centerX1000},${el.centerY1000})$idPart ${el.position}\n")
         }
         if (snap.scrollableBelow) sb.append("(more below)\n")
 
@@ -955,6 +1026,7 @@ class ScreenInspector(private val context: Context) {
     }
 
     companion object {
-        private const val MAX_ELEMENTS = 60
+        private const val MAX_ELEMENTS = 100
+        private val IGNORED_VIEW_IDS = setOf("content", "root", "container", "decor_content_parent", "action_bar_root")
     }
 }

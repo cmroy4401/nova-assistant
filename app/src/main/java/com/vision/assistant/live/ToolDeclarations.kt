@@ -10,8 +10,8 @@ object ToolDeclarations {
 
     fun buildFunctionDeclarations(): JsonArray {
         return JsonArray().apply {
-            add(decl("inspect_screen", "Inspect labeled interactive elements on the current screen."))
-            add(decl("look_at_screen", "Take a live visual screenshot of the current screen so you can see icons, photos, sliders, and layouts that have no text labels."))
+            add(decl("inspect_screen", "Inspect up to 100 labeled interactive elements on the current screen, including normalized xy=(x,y) centers and viewId hints."))
+            add(decl("look_at_screen", "Take a live HD Set-of-Mark visual screenshot (1080p, 0..1000 coordinate grid, numbered [index] element boxes, and offline Hindi/English OCR text with xy coordinates) so you can see icons, photos, sliders, and exact tap spots."))
 
             add(
                 decl(

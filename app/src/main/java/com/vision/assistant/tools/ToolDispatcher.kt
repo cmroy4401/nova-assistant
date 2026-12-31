@@ -24,7 +24,7 @@ class ToolDispatcher(
 
     data class AuditEntry(val timestampMs: Long, val tool: String, val ok: Boolean)
 
-    private val screenInspector = ScreenInspector(context.applicationContext)
+    val screenInspector = ScreenInspector(context.applicationContext)
     private val directTools = DirectTools(context.applicationContext)
     private val extendedTools = ExtendedDeviceTools(context.applicationContext)
     private val photoTools = PhotoEditorTools(context.applicationContext)

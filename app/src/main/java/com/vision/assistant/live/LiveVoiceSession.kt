@@ -316,10 +316,12 @@ class LiveVoiceSession(
                         captureAndSendScreenshot()
                     } else {
                         val res = toolDispatcher.dispatch(call.name, call.args)
-                        if (shouldAutoAttachVision(call.name, res)) {
+                        if (com.vision.assistant.tools.ScreenVisionCapture.shouldAutoAttachVision(call.name, res)) {
                             val shot = captureAndSendScreenshot()
                             if (shot.get("ok")?.asBoolean == true) {
                                 res.addProperty("vision_attached", true)
+                                val ocr = shot.get("ocr_text")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                                if (ocr.isNotBlank()) res.addProperty("ocr_text", ocr)
                             }
                         }
                         res
@@ -343,44 +345,25 @@ class LiveVoiceSession(
         }
     }
 
-    private fun shouldAutoAttachVision(toolName: String, result: JsonObject): Boolean {
-        val screenTools = setOf("inspect_screen", "tap", "tap_xy", "type_text", "scroll", "swipe", "scroll_and_tap")
-        if (toolName !in screenTools) return false
-        val err = result.get("error")?.asString.orEmpty()
-        if (err == "blocked_app" || err == "accessibility_disabled" || err == "cancelled") return false
-        val ok = result.get("ok")?.asBoolean ?: false
-        if (!ok) return true
-        val changed = result.get("screen_changed")?.asBoolean ?: true
-        if (toolName != "inspect_screen" && !changed) return true
-        val elemCount = result.get("element_count")?.asInt ?: 99
-        return elemCount < 4
-    }
-
     private suspend fun captureAndSendScreenshot(): JsonObject {
-        val service = com.vision.assistant.service.VisionAccessibilityService.instance
-            ?: return JsonObject().apply {
-                addProperty("ok", false)
-                addProperty("error", "accessibility_disabled")
-            }
-        val bytes = kotlinx.coroutines.withTimeoutOrNull(4_000L) {
-            kotlinx.coroutines.suspendCancellableCoroutine<ByteArray?> { cont ->
-                service.takeScreenshotJpeg(maxWidth = 720, quality = 60) { jpeg ->
-                    if (cont.isActive) {
-                        cont.resume(jpeg) {}
-                    }
-                }
-            }
-        }
-        return if (bytes != null && bytes.isNotEmpty()) {
+        val cap = com.vision.assistant.tools.ScreenVisionCapture.capture(toolDispatcher.screenInspector)
+        val bytes = cap.jpegBytes
+        return if (cap.ok && bytes != null && bytes.isNotEmpty()) {
             client?.sendImageChunk(bytes)
             JsonObject().apply {
                 addProperty("ok", true)
-                addProperty("message", "Live screenshot sent (${bytes.size} bytes). Use it to see icons, photos, sliders, and layouts.")
+                if (cap.appName.isNotBlank()) addProperty("app", cap.appName)
+                addProperty("element_count", cap.elementCount)
+                if (cap.ocrLines.isNotBlank()) addProperty("ocr_text", cap.ocrLines)
+                addProperty(
+                    "message",
+                    "HD annotated screenshot sent (${bytes.size} bytes) with 0..1000 coordinate grid, [number] element boxes, and OCR coordinates."
+                )
             }
         } else {
             JsonObject().apply {
                 addProperty("ok", false)
-                addProperty("error", "screenshot_failed")
+                addProperty("error", cap.error.ifBlank { "screenshot_failed" })
             }
         }
     }

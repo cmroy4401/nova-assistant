@@ -300,17 +300,71 @@ class AttachmentChatManager(
             }
 
             val fnRespParts = JsonArray()
+            var pendingScreenshotBytes: ByteArray? = null
+            var pendingOcrHint = ""
             for ((fnName, fnArgs) in fnCalls) {
-                val toolResult = if (fnName == "ask_attached_file") {
-                    val q = fnArgs.get("question")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-                    askAttachedFile(q)
-                } else {
-                    toolDispatcher.dispatch(fnName, fnArgs)
+                val toolResult = when (fnName) {
+                    "ask_attached_file" -> {
+                        val q = fnArgs.get("question")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                        askAttachedFile(q)
+                    }
+                    "look_at_screen" -> {
+                        val cap = kotlinx.coroutines.runBlocking {
+                            ScreenVisionCapture.capture(toolDispatcher.screenInspector)
+                        }
+                        if (cap.ok && cap.jpegBytes != null && cap.jpegBytes.isNotEmpty()) {
+                            pendingScreenshotBytes = cap.jpegBytes
+                            pendingOcrHint = cap.ocrLines
+                            JsonObject().apply {
+                                addProperty("ok", true)
+                                if (cap.appName.isNotBlank()) addProperty("app", cap.appName)
+                                addProperty("element_count", cap.elementCount)
+                                if (cap.ocrLines.isNotBlank()) addProperty("ocr_text", cap.ocrLines)
+                                addProperty(
+                                    "message",
+                                    "Live HD Set-of-Mark screenshot attached (${cap.jpegBytes.size} bytes) with 0..1000 coordinate grid and [number] boxes."
+                                )
+                            }
+                        } else {
+                            fail(cap.error.ifBlank { "screenshot_failed" }, "Could not capture live screenshot.")
+                        }
+                    }
+                    else -> {
+                        val res = toolDispatcher.dispatch(fnName, fnArgs)
+                        if (ScreenVisionCapture.shouldAutoAttachVision(fnName, res)) {
+                            val cap = kotlinx.coroutines.runBlocking {
+                                ScreenVisionCapture.capture(toolDispatcher.screenInspector)
+                            }
+                            if (cap.ok && cap.jpegBytes != null && cap.jpegBytes.isNotEmpty()) {
+                                pendingScreenshotBytes = cap.jpegBytes
+                                pendingOcrHint = cap.ocrLines
+                                res.addProperty("vision_attached", true)
+                                if (cap.ocrLines.isNotBlank()) res.addProperty("ocr_text", cap.ocrLines)
+                            }
+                        }
+                        res
+                    }
                 }
                 fnRespParts.add(JsonObject().apply {
                     add("functionResponse", JsonObject().apply {
                         addProperty("name", fnName)
                         add("response", JsonObject().apply { add("result", toolResult) })
+                    })
+                })
+            }
+            if (pendingScreenshotBytes != null) {
+                val b64 = android.util.Base64.encodeToString(pendingScreenshotBytes, android.util.Base64.NO_WRAP)
+                fnRespParts.add(JsonObject().apply {
+                    addProperty(
+                        "text",
+                        "Live HD annotated phone screenshot attached (0..1000 grid + [number] boxes)." +
+                            if (pendingOcrHint.isNotBlank()) "\nOCR text:\n$pendingOcrHint" else ""
+                    )
+                })
+                fnRespParts.add(JsonObject().apply {
+                    add("inlineData", JsonObject().apply {
+                        addProperty("mimeType", "image/jpeg")
+                        addProperty("data", b64)
                     })
                 })
             }
