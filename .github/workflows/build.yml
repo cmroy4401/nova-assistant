@@ -45,7 +45,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle assembleRelease --stacktrace
+          gradle testReleaseUnitTest assembleRelease --stacktrace
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 -d > vision.keystore
             echo "Decoded keystore size:"

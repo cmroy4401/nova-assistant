@@ -64,8 +64,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var accessibilityOn by remember {
-        mutableStateOf(VisionAccessibilityService.isEnabled(context))
+    var serviceDiag by remember {
+        mutableStateOf(VisionAccessibilityService.getDiagnostics(context))
     }
     val voiceManager = remember(context) { VoiceProfileManager(context) }
     val memoryStore = remember(context) { VisionMemoryStore(context) }
@@ -79,7 +79,7 @@ fun SettingsScreen(
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                accessibilityOn = VisionAccessibilityService.isEnabled(context)
+                serviceDiag = VisionAccessibilityService.getDiagnostics(context)
                 memoryCount = memoryStore.getAllMemories().size
             }
         }
@@ -176,7 +176,13 @@ fun SettingsScreen(
         // Row 5 - phone control
         SettingsActionRow(
             label = "phone control",
-            value = if (accessibilityOn) "on" else "off",
+            value = when {
+                serviceDiag.connected && serviceDiag.lastScreenshotErrorCode != null ->
+                    "on · err ${serviceDiag.lastScreenshotErrorCode}"
+                serviceDiag.connected -> "on"
+                serviceDiag.settingEnabled -> "reconnect"
+                else -> "off"
+            },
             onClick = onOpenPhoneControlExplainer
         )
         HairlineDivider()

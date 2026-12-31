@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.google.gson.JsonObject
@@ -38,7 +39,8 @@ class ScreenInspector(private val context: Context) {
         val isCheckable: Boolean,
         val isChecked: Boolean,
         val isEnabled: Boolean,
-        val isPassword: Boolean
+        val isPassword: Boolean,
+        val hasContentDescription: Boolean = false
     )
 
     data class ScreenSnapshot(
@@ -87,20 +89,7 @@ class ScreenInspector(private val context: Context) {
         }
         val prevTarget = prev.elements.getOrNull(number - 1)
         val target = if (current.signature != prev.signature) {
-            // Live-updating pages (e.g. Stock Pulse) change the whole-screen signature on every tick.
-            // If the requested button is still present with the same label at the same spot, tap it.
-            val samePkg = current.packageName == prev.packageName
-            val matched = if (samePkg) {
-                val byLabel = current.elements.filter { labelsMatch(it.label, label) }
-                when {
-                    byLabel.size == 1 -> byLabel.first()
-                    byLabel.isNotEmpty() && prevTarget != null -> byLabel.minByOrNull {
-                        kotlin.math.abs(it.bounds.centerX() - prevTarget.bounds.centerX()) +
-                            kotlin.math.abs(it.bounds.centerY() - prevTarget.bounds.centerY())
-                    }
-                    else -> null
-                }
-            } else null
+            val matched = findEquivalentElement(prev, current, prevTarget, label, requireEditable = false)
             if (matched == null) {
                 lastSnapshot = current
                 return errorJson("stale_screen", "Screen changed since last inspect; read the new list.")
@@ -140,16 +129,38 @@ class ScreenInspector(private val context: Context) {
             val cx = target.bounds.centerX().toFloat()
             val cy = target.bounds.centerY().toFloat()
             if (cx > 0f && cy > 0f) {
-                runOnServiceThread(service) {
+                val gestureOk = runOnServiceThread(service) {
                     val path = Path().apply { moveTo(cx, cy) }
                     val duration = if (longPress) 550L else 60L
                     val gesture = GestureDescription.Builder()
                         .addStroke(GestureDescription.StrokeDescription(path, 0L, duration))
                         .build()
                     service.dispatchGesture(gesture, null, null)
+                } ?: false
+                if (gestureOk) {
+                    val retryResult = settleAndRespond(service, current.signature)
+                    val retryChanged = retryResult.get("screen_changed")?.asBoolean ?: false
+                    if (!retryChanged && !target.isCheckable) {
+                        retryResult.addProperty("navigation_verified", false)
+                        retryResult.addProperty(
+                            "warning",
+                            "Tapped '${target.label}', but screen did not noticeably change. Verify with look_at_screen or tap_xy."
+                        )
+                    } else {
+                        retryResult.addProperty("navigation_verified", true)
+                    }
+                    return retryResult
                 }
-                return settleAndRespond(service, current.signature)
             }
+            if (!target.isCheckable) {
+                firstResult.addProperty("navigation_verified", false)
+                firstResult.addProperty(
+                    "warning",
+                    "Tap executed on '${target.label}', but screen content did not change."
+                )
+            }
+        } else {
+            firstResult.addProperty("navigation_verified", true)
         }
         return firstResult
     }
@@ -173,13 +184,19 @@ class ScreenInspector(private val context: Context) {
         if (BlockedApps.isBlockedAppOrPackage(current.packageName, current.appName)) {
             return errorJson("blocked_app", "Sensitive app is blocked.")
         }
-        if (current.signature != prev.signature) {
+        val prevTarget = prev.elements.getOrNull(number - 1)
+        val target = if (current.signature != prev.signature) {
+            val matched = findEquivalentElement(prev, current, prevTarget, label, requireEditable = true)
+            if (matched == null) {
+                lastSnapshot = current
+                return errorJson("stale_screen", "Screen changed since last inspect.")
+            }
             lastSnapshot = current
-            return errorJson("stale_screen", "Screen changed since last inspect.")
+            matched
+        } else {
+            prevTarget
+                ?: return errorJson("stale_screen", "Element [$number] does not exist.")
         }
-
-        val target = prev.elements.getOrNull(number - 1)
-            ?: return errorJson("stale_screen", "Element [$number] does not exist.")
 
         if (!labelsMatch(target.label, label)) {
             return errorJson("label_mismatch", "Element [$number] is '${target.label}', not '$label'.")
@@ -189,15 +206,30 @@ class ScreenInspector(private val context: Context) {
             return errorJson("blocked_text", "Typing passwords, PINs, or payment card numbers is blocked.")
         }
 
-        val acted = runOnServiceThread(service) {
+        val typeOutcome = runOnServiceThread(service) {
             performTypeOnNode(service, target, text, submit, clearFirst)
-        } ?: false
+        } ?: TypeOutcome(acted = false, verified = false)
 
-        if (!acted) {
+        if (!typeOutcome.acted) {
             return errorJson("type_failed", "Could not type into '${target.label}'.")
         }
 
-        return settleAndRespond(service, prev.signature)
+        val isYoutube = current.packageName == YOUTUBE_PACKAGE
+        val waitMs = if (submit) SUBMIT_SETTLE_MS else DEFAULT_SETTLE_MS
+        val settled = settleAndRespond(
+            service = service,
+            prevSig = current.signature,
+            maxWaitMs = waitMs,
+            verifyYoutubeQuery = if (submit && isYoutube) text else ""
+        )
+        settled.addProperty("typed_verified", typeOutcome.verified)
+        if (!typeOutcome.verified && text.isNotBlank()) {
+            settled.addProperty(
+                "warning",
+                "Text entry attempted on '${target.label}', but could not verify typed text in field."
+            )
+        }
+        return settled
     }
 
     fun scroll(direction: String, amount: String): JsonObject {
@@ -523,28 +555,51 @@ class ScreenInspector(private val context: Context) {
         }
     }
 
-    private fun settleAndRespond(service: VisionAccessibilityService, prevSig: String): JsonObject {
-        Thread.sleep(300L)
-        val deadline = System.currentTimeMillis() + 1500L
+    private data class TypeOutcome(val acted: Boolean, val verified: Boolean)
+
+    private fun settleAndRespond(
+        service: VisionAccessibilityService,
+        prevSig: String,
+        maxWaitMs: Long = DEFAULT_SETTLE_MS,
+        expectedText: String = "",
+        verifyYoutubeQuery: String = ""
+    ): JsonObject {
+        val startedAt = System.currentTimeMillis()
+        Thread.sleep(320L)
+        val deadline = startedAt + maxWaitMs.coerceIn(1000L, MAX_SETTLE_MS)
         var stableSince = System.currentTimeMillis()
         var lastSeenSig = ""
         var latestSnap: ScreenSnapshot? = null
         var stillChanging = false
+        val targetExpected = expectedText.trim()
+        val ytQuery = verifyYoutubeQuery.trim()
+        var ytResultsReady = ytQuery.isEmpty()
 
         while (System.currentTimeMillis() < deadline) {
             val snap = runOnServiceThread(service) { captureSnapshot(service) }
             if (snap != null) {
                 latestSnap = snap
+                if (ytQuery.isNotEmpty()) {
+                    ytResultsReady = hasYoutubeSearchResults(snap, ytQuery)
+                }
+                val expectedFound = targetExpected.isEmpty() ||
+                    snap.title.contains(targetExpected, ignoreCase = true) ||
+                    snap.elements.any { it.label.contains(targetExpected, ignoreCase = true) }
+
                 if (snap.signature != lastSeenSig) {
                     lastSeenSig = snap.signature
                     stableSince = System.currentTimeMillis()
                     stillChanging = true
-                } else if (System.currentTimeMillis() - stableSince >= 250L) {
-                    stillChanging = false
-                    break
+                } else {
+                    val settledMs = System.currentTimeMillis() - stableSince
+                    if (settledMs >= 300L && !snap.hasProgressBar && expectedFound && ytResultsReady) {
+                        stillChanging = false
+                        break
+                    }
+                    stillChanging = snap.hasProgressBar || settledMs < 300L
                 }
             }
-            Thread.sleep(100L)
+            Thread.sleep(150L)
         }
 
         val finalSnap = latestSnap ?: return errorJson("no_screen", "Active window lost.")
@@ -554,12 +609,27 @@ class ScreenInspector(private val context: Context) {
         }
 
         lastSnapshot = finalSnap
+        val elapsed = System.currentTimeMillis() - startedAt
+        val timedOut = System.currentTimeMillis() >= deadline && (finalSnap.hasProgressBar || stillChanging || !ytResultsReady)
         return snapshotToJson(
             finalSnap,
             ok = true,
             screenChanged = finalSnap.signature != prevSig,
             loading = finalSnap.hasProgressBar || stillChanging
-        )
+        ).apply {
+            addProperty("settle_elapsed_ms", elapsed)
+            addProperty("settled", !finalSnap.hasProgressBar && !stillChanging)
+            if (timedOut) addProperty("timed_out", true)
+            if (ytQuery.isNotEmpty()) {
+                addProperty("search_results_visible", ytResultsReady)
+                if (!ytResultsReady) {
+                    addProperty(
+                        "warning",
+                        "YouTube search submitted, but search results did not finish loading yet. Call watch_screen or inspect_screen."
+                    )
+                }
+            }
+        }
     }
 
     private fun captureSnapshot(service: VisionAccessibilityService): ScreenSnapshot? {
@@ -575,14 +645,14 @@ class ScreenInspector(private val context: Context) {
             keyboardOpen = service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         }
 
-        val elements = ArrayList<InspectedElement>(MAX_ELEMENTS)
+        val rawCandidates = ArrayList<InspectedElement>(MAX_SCAN_CANDIDATES)
         var hasProgressBar = false
         var scrollableAbove = false
         var scrollableBelow = false
         var title = ""
 
         fun walk(node: AccessibilityNodeInfo?) {
-            if (node == null || elements.size >= MAX_ELEMENTS) return
+            if (node == null || rawCandidates.size >= MAX_SCAN_CANDIDATES) return
             if (!node.isVisibleToUser) return
 
             val rect = Rect()
@@ -619,6 +689,7 @@ class ScreenInspector(private val context: Context) {
             val clickable = node.isClickable
             val editable = node.isEditable
             val checkable = node.isCheckable
+            val hasDesc = rawDesc.isNotBlank()
 
             if (combinedText.isEmpty() && (clickable || editable || checkable)) {
                 combinedText = collectChildTextSummary(node)
@@ -643,9 +714,9 @@ class ScreenInspector(private val context: Context) {
                 val rawId = node.viewIdResourceName?.substringAfterLast('/')?.trim().orEmpty()
                 val viewIdHint = if (rawId in IGNORED_VIEW_IDS) "" else rawId.take(28)
 
-                elements.add(
+                rawCandidates.add(
                     InspectedElement(
-                        index = elements.size + 1,
+                        index = rawCandidates.size + 1,
                         role = role,
                         label = label,
                         flags = flags,
@@ -660,14 +731,15 @@ class ScreenInspector(private val context: Context) {
                         isCheckable = checkable,
                         isChecked = node.isChecked,
                         isEnabled = node.isEnabled,
-                        isPassword = node.isPassword
+                        isPassword = node.isPassword,
+                        hasContentDescription = hasDesc
                     )
                 )
             }
 
             val count = node.childCount
             for (i in 0 until count) {
-                if (elements.size >= MAX_ELEMENTS) break
+                if (rawCandidates.size >= MAX_SCAN_CANDIDATES) break
                 val child = node.getChild(i)
                 walk(child)
             }
@@ -679,7 +751,7 @@ class ScreenInspector(private val context: Context) {
         runCatching {
             val allWindows = service.windows
             for (win in allWindows) {
-                if (elements.size >= MAX_ELEMENTS) break
+                if (rawCandidates.size >= MAX_SCAN_CANDIDATES) break
                 val type = win.type
                 if (type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                 val winRoot = win.root ?: continue
@@ -689,6 +761,7 @@ class ScreenInspector(private val context: Context) {
             }
         }
 
+        val elements = prioritizeElements(rawCandidates, MAX_ELEMENTS)
         val sig = computeSignature(pkg, elements)
         return ScreenSnapshot(
             packageName = pkg,
@@ -746,9 +819,9 @@ class ScreenInspector(private val context: Context) {
         text: String,
         submit: Boolean,
         clearFirst: Boolean
-    ): Boolean {
-        val root = service.rootInActiveWindow ?: return false
-        val node = findMatchingNode(root, target) ?: return false
+    ): TypeOutcome {
+        val root = service.rootInActiveWindow ?: return TypeOutcome(false, false)
+        val node = findMatchingNode(root, target) ?: return TypeOutcome(false, false)
 
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -764,22 +837,69 @@ class ScreenInspector(private val context: Context) {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         var typed = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, setArgs)
-        if (!typed) {
-            // Fallback for React/WebView controlled inputs (e.g. Lovable, ChatGPT):
+        var verified = verifyTypedNodeText(node, text)
+
+        if (!typed || (text.isNotBlank() && !verified)) {
+            // Fallback for React/WebView controlled inputs (e.g. Lovable, ChatGPT, YouTube WebView):
             // copy to clipboard and paste via Accessibility ACTION_PASTE.
             runCatching {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("vision_input", text))
                 node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                 node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                typed = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                val pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+                if (pasted) {
+                    typed = true
+                    verified = verifyTypedNodeText(node, text)
+                }
             }
         }
 
-        if (typed && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        if (typed && submit) {
+            var submitted = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                submitted = node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            }
+            if (!submitted) {
+                // Fallback: look for an explicit Search / Go / Send button visible near the input/screen.
+                val freshRoot = service.rootInActiveWindow
+                val submitBtn = freshRoot?.let { findSubmitButtonNode(it) }
+                if (submitBtn != null) {
+                    submitBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                }
+            }
         }
-        return typed
+        return TypeOutcome(acted = typed, verified = verified)
+    }
+
+    private fun verifyTypedNodeText(node: AccessibilityNodeInfo, expected: String): Boolean {
+        if (expected.isBlank()) return true
+        runCatching { node.refresh() }
+        val actual = node.text?.toString().orEmpty().trim()
+        if (actual.isEmpty()) return false
+        return actual.contains(expected.trim(), ignoreCase = true) ||
+            expected.trim().contains(actual, ignoreCase = true)
+    }
+
+    private fun findSubmitButtonNode(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if (node == null || !node.isVisibleToUser) return null
+        if (node.isClickable && !node.isEditable) {
+            val label = (node.text?.toString().orEmpty().ifBlank { node.contentDescription?.toString().orEmpty() }).trim()
+            val id = node.viewIdResourceName?.substringAfterLast('/')?.lowercase().orEmpty()
+            if (label.equals("Search", ignoreCase = true) ||
+                label.equals("Go", ignoreCase = true) ||
+                label.equals("Send", ignoreCase = true) ||
+                id.contains("search_button") ||
+                id.contains("voice_search") == false && id.endsWith("submit")
+            ) {
+                return node
+            }
+        }
+        for (i in 0 until node.childCount) {
+            val found = findSubmitButtonNode(node.getChild(i))
+            if (found != null) return found
+        }
+        return null
     }
 
     private fun performScroll(
@@ -820,20 +940,91 @@ class ScreenInspector(private val context: Context) {
     }
 
     private fun findMatchingNode(
-        node: AccessibilityNodeInfo?,
+        root: AccessibilityNodeInfo?,
         target: InspectedElement
     ): AccessibilityNodeInfo? {
-        if (node == null) return null
-        val rect = Rect()
-        node.getBoundsInScreen(rect)
-        if (rect == target.bounds) {
-            return node
+        if (root == null) return null
+        var bestNode: AccessibilityNodeInfo? = null
+        var bestScore = Int.MIN_VALUE
+
+        fun scoreNode(node: AccessibilityNodeInfo?) {
+            if (node == null || !node.isVisibleToUser) return
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            if (rect.width() <= 0 || rect.height() <= 0) return
+
+            var score = 0
+            if (rect == target.bounds) {
+                score += 45
+            } else {
+                val dx = kotlin.math.abs(rect.centerX() - target.bounds.centerX())
+                val dy = kotlin.math.abs(rect.centerY() - target.bounds.centerY())
+                if (dx <= 28 && dy <= 28) score += 20
+            }
+
+            val rawId = node.viewIdResourceName?.substringAfterLast('/')?.trim().orEmpty()
+            if (target.viewIdHint.isNotEmpty() && rawId.take(28) == target.viewIdHint) {
+                score += 45
+            }
+            if (node.isEditable == target.isEditable) score += 15
+            if (node.isClickable == target.isClickable) score += 15
+
+            val nodeText = node.text?.toString().orEmpty()
+                .ifBlank { node.contentDescription?.toString().orEmpty() }
+                .ifBlank {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString().orEmpty() else ""
+                }
+                .replace('\n', ' ')
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+            if (target.label != "(no label)") {
+                if (nodeText.isNotEmpty() && labelsMatch(nodeText.take(100), target.label)) {
+                    score += 35
+                } else if (nodeText.isEmpty() && (node.isClickable || node.isEditable)) {
+                    val childSummary = collectChildTextSummary(node)
+                    if (childSummary.isNotEmpty() && labelsMatch(childSummary, target.label)) {
+                        score += 25
+                    }
+                }
+            }
+
+            if (score > bestScore) {
+                bestScore = score
+                bestNode = node
+            }
+
+            for (i in 0 until node.childCount) {
+                scoreNode(node.getChild(i))
+            }
         }
-        for (i in 0 until node.childCount) {
-            val found = findMatchingNode(node.getChild(i), target)
-            if (found != null) return found
-        }
+
+        scoreNode(root)
+        if (bestScore >= 40) return bestNode
+        Log.w(TAG, "No confident AccessibilityNode match for '${target.label}' (bestScore=$bestScore)")
         return null
+    }
+
+    private fun findEquivalentElement(
+        prev: ScreenSnapshot,
+        current: ScreenSnapshot,
+        prevTarget: InspectedElement?,
+        label: String,
+        requireEditable: Boolean
+    ): InspectedElement? {
+        if (current.packageName != prev.packageName) return null
+        val candidates = current.elements.filter { el ->
+            (!requireEditable || el.isEditable) &&
+                (labelsMatch(el.label, label) ||
+                    (prevTarget != null && prevTarget.viewIdHint.isNotEmpty() && el.viewIdHint == prevTarget.viewIdHint))
+        }
+        return when {
+            candidates.size == 1 -> candidates.first()
+            candidates.isNotEmpty() && prevTarget != null -> candidates.minByOrNull {
+                kotlin.math.abs(it.bounds.centerX() - prevTarget.bounds.centerX()) +
+                    kotlin.math.abs(it.bounds.centerY() - prevTarget.bounds.centerY())
+            }
+            else -> null
+        }
     }
 
     private fun findFirstScrollable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
@@ -1018,15 +1209,71 @@ class ScreenInspector(private val context: Context) {
     }
 
     private fun errorJson(error: String, hint: String): JsonObject {
+        val diag = runCatching { VisionAccessibilityService.getDiagnostics(context).summary() }.getOrDefault("")
+        if (diag.isNotEmpty()) {
+            Log.w(TAG, "ScreenInspector error=$error diag=[$diag]")
+        }
         return JsonObject().apply {
             addProperty("ok", false)
             addProperty("error", error)
             addProperty("hint", hint)
+            if (diag.isNotEmpty()) addProperty("service_status", diag)
         }
     }
 
     companion object {
-        private const val MAX_ELEMENTS = 100
+        private const val TAG = "ScreenInspector"
+        private const val MAX_ELEMENTS = 140
+        private const val MAX_SCAN_CANDIDATES = 350
+        private const val DEFAULT_SETTLE_MS = 3500L
+        private const val SUBMIT_SETTLE_MS = 5000L
+        private const val MAX_SETTLE_MS = 6000L
+        private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
         private val IGNORED_VIEW_IDS = setOf("content", "root", "container", "decor_content_parent", "action_bar_root")
+
+        internal fun prioritizeElements(
+            candidates: List<InspectedElement>,
+            maxCount: Int = MAX_ELEMENTS
+        ): List<InspectedElement> {
+            if (candidates.size <= maxCount) {
+                return candidates.mapIndexed { idx, el -> el.copy(index = idx + 1) }
+            }
+            val selectedIndices = HashSet<Int>(maxCount)
+            // Tier 1: Editable fields (always keep)
+            for (i in candidates.indices) {
+                if (selectedIndices.size >= maxCount) break
+                if (candidates[i].isEditable) selectedIndices.add(i)
+            }
+            // Tier 2: Clickable / checkable / contentDescription-labeled interactive elements
+            for (i in candidates.indices) {
+                if (selectedIndices.size >= maxCount) break
+                val el = candidates[i]
+                if (el.isClickable || el.isCheckable || el.isLongClickable || el.hasContentDescription) {
+                    selectedIndices.add(i)
+                }
+            }
+            // Tier 3: Remaining labeled text/view nodes in screen order
+            for (i in candidates.indices) {
+                if (selectedIndices.size >= maxCount) break
+                if (candidates[i].label != "(no label)") selectedIndices.add(i)
+            }
+            // Preserve natural top-to-bottom reading order and renumber 1..N cleanly
+            return candidates.indices
+                .filter { it in selectedIndices }
+                .mapIndexed { outIdx, origIdx -> candidates[origIdx].copy(index = outIdx + 1) }
+        }
+
+        internal fun hasYoutubeSearchResults(snap: ScreenSnapshot, query: String): Boolean {
+            if (snap.hasProgressBar) return false
+            val q = query.trim()
+            val bodyClickables = snap.elements.filter { el ->
+                !el.isEditable &&
+                    el.isClickable &&
+                    el.centerY1000 > 180 &&
+                    el.label != "(no label)" &&
+                    !el.label.equals(q, ignoreCase = true)
+            }
+            return bodyClickables.size >= 2
+        }
     }
 }

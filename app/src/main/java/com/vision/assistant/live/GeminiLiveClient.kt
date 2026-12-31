@@ -40,6 +40,9 @@ class GeminiLiveClient(
 
     private val gson = Gson()
     private var webSocket: WebSocket? = null
+    private val socketOpen = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun isSocketConnected(): Boolean = socketOpen.get() && webSocket != null
 
     fun connect(
         apiKey: String,
@@ -51,10 +54,15 @@ class GeminiLiveClient(
         val url = "${VisionConstants.GEMINI_WS_ENDPOINT}?key=$apiKey"
         val request = Request.Builder().url(url).build()
 
+        socketOpen.set(false)
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
+                socketOpen.set(true)
                 val setupPayload = buildSetupPayload(voiceName, systemInstruction, includeTools)
-                ws.send(gson.toJson(setupPayload))
+                val sent = ws.send(gson.toJson(setupPayload))
+                if (!sent) {
+                    android.util.Log.w(TAG, "Failed to queue setup payload on WebSocket open")
+                }
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
@@ -67,15 +75,18 @@ class GeminiLiveClient(
             }
 
             override fun onClosing(ws: WebSocket, code: Int, reason: String) {
+                socketOpen.set(false)
                 ws.close(code, reason)
                 listener.onClosed(code, reason)
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                socketOpen.set(false)
                 listener.onClosed(code, reason)
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                socketOpen.set(false)
                 val httpCode = response?.code
                 val msg = when {
                     httpCode != null -> "http $httpCode"
@@ -83,12 +94,15 @@ class GeminiLiveClient(
                     else -> "socket failed"
                 }
                 val isTransient = httpCode == null || httpCode >= 500 || httpCode == 429
+                android.util.Log.w(TAG, "WebSocket failure: $msg (transient=$isTransient)")
                 listener.onFailure(msg, isTransient)
             }
         })
     }
 
-    fun sendAudioChunk(pcmBytes: ByteArray) {
+    fun sendAudioChunk(pcmBytes: ByteArray): Boolean {
+        val ws = webSocket
+        if (!socketOpen.get() || ws == null || pcmBytes.isEmpty()) return false
         val b64 = Base64.encodeToString(pcmBytes, Base64.NO_WRAP)
         val audio = JsonObject().apply {
             addProperty("mimeType", "audio/pcm;rate=16000")
@@ -100,25 +114,32 @@ class GeminiLiveClient(
         val root = JsonObject().apply {
             add("realtimeInput", realtimeInput)
         }
-        webSocket?.send(gson.toJson(root))
+        return ws.send(gson.toJson(root))
     }
 
-    fun sendImageChunk(jpegBytes: ByteArray) {
-        val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
-        val video = JsonObject().apply {
-            addProperty("mimeType", "image/jpeg")
-            addProperty("data", b64)
+    fun sendImageChunk(jpegBytes: ByteArray): Boolean {
+        val ws = webSocket
+        if (!socketOpen.get() || ws == null) {
+            android.util.Log.w(TAG, "sendImageChunk rejected: WebSocket is not open")
+            return false
         }
-        val realtimeInput = JsonObject().apply {
-            add("video", video)
+        if (!com.vision.assistant.tools.ScreenVisionCapture.isValidJpegBytes(jpegBytes)) {
+            android.util.Log.w(TAG, "sendImageChunk rejected: invalid JPEG bytes (size=${jpegBytes.size})")
+            return false
         }
-        val root = JsonObject().apply {
-            add("realtimeInput", realtimeInput)
+        val root = buildRealtimeImagePayload(jpegBytes)
+        val sent = ws.send(gson.toJson(root))
+        if (!sent) {
+            android.util.Log.w(TAG, "sendImageChunk failed: WebSocket send returned false (bytes=${jpegBytes.size})")
+        } else {
+            android.util.Log.d(TAG, "sendImageChunk queued ${jpegBytes.size} bytes via realtimeInput.video")
         }
-        webSocket?.send(gson.toJson(root))
+        return sent
     }
 
-    fun sendClientUserText(text: String) {
+    fun sendClientUserText(text: String): Boolean {
+        val ws = webSocket
+        if (!socketOpen.get() || ws == null) return false
         val part = JsonObject().apply { addProperty("text", text) }
         val parts = JsonArray().apply { add(part) }
         val turn = JsonObject().apply {
@@ -133,29 +154,25 @@ class GeminiLiveClient(
         val root = JsonObject().apply {
             add("clientContent", clientContent)
         }
-        webSocket?.send(gson.toJson(root))
+        return ws.send(gson.toJson(root))
     }
 
-    fun sendToolResponses(responses: List<Pair<FunctionCallItem, JsonObject>>) {
-        val list = JsonArray()
-        for ((call, resultObj) in responses) {
-            val item = JsonObject().apply {
-                if (call.id.isNotEmpty()) addProperty("id", call.id)
-                addProperty("name", call.name)
-                add("response", JsonObject().apply { add("result", resultObj) })
-            }
-            list.add(item)
+    fun sendToolResponses(responses: List<Pair<FunctionCallItem, JsonObject>>): Boolean {
+        val ws = webSocket
+        if (!socketOpen.get() || ws == null) {
+            android.util.Log.w(TAG, "sendToolResponses rejected: WebSocket is not open")
+            return false
         }
-        val toolResponse = JsonObject().apply {
-            add("functionResponses", list)
+        val root = buildToolResponsesPayload(responses)
+        val sent = ws.send(gson.toJson(root))
+        if (!sent) {
+            android.util.Log.w(TAG, "sendToolResponses failed: WebSocket send returned false")
         }
-        val root = JsonObject().apply {
-            add("toolResponse", toolResponse)
-        }
-        webSocket?.send(gson.toJson(root))
+        return sent
     }
 
     fun close(code: Int = 1000, reason: String = "done") {
+        socketOpen.set(false)
         val ws = webSocket
         webSocket = null
         ws?.close(code, reason)
@@ -279,6 +296,40 @@ class GeminiLiveClient(
     }
 
     companion object {
+        private const val TAG = "GeminiLiveClient"
+
+        internal fun buildRealtimeImagePayload(jpegBytes: ByteArray): JsonObject {
+            val b64 = java.util.Base64.getEncoder().encodeToString(jpegBytes)
+            val video = JsonObject().apply {
+                addProperty("mimeType", "image/jpeg")
+                addProperty("data", b64)
+            }
+            val realtimeInput = JsonObject().apply {
+                add("video", video)
+            }
+            return JsonObject().apply {
+                add("realtimeInput", realtimeInput)
+            }
+        }
+
+        internal fun buildToolResponsesPayload(responses: List<Pair<FunctionCallItem, JsonObject>>): JsonObject {
+            val list = JsonArray()
+            for ((call, resultObj) in responses) {
+                val item = JsonObject().apply {
+                    if (call.id.isNotEmpty()) addProperty("id", call.id)
+                    addProperty("name", call.name)
+                    add("response", JsonObject().apply { add("result", resultObj) })
+                }
+                list.add(item)
+            }
+            val toolResponse = JsonObject().apply {
+                add("functionResponses", list)
+            }
+            return JsonObject().apply {
+                add("toolResponse", toolResponse)
+            }
+        }
+
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)

@@ -38,6 +38,12 @@ android {
     androidResources {
         noCompress += listOf("mdl", "fst", "int", "stats", "dubm", "ie", "mat", "conf", "onnx")
     }
+
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
+    }
 }
 
 dependencies {
@@ -63,4 +69,6 @@ dependencies {
     implementation("androidx.media3:media3-common:1.4.1")
 
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+
+    testImplementation("junit:junit:4.13.2")
 }

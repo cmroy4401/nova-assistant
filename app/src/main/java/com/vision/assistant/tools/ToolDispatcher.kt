@@ -22,7 +22,7 @@ class ToolDispatcher(
     private val onVoiceSwitched: (String) -> Unit
 ) {
 
-    data class AuditEntry(val timestampMs: Long, val tool: String, val ok: Boolean)
+    data class AuditEntry(val timestampMs: Long, val tool: String, val ok: Boolean, val error: String = "")
 
     val screenInspector = ScreenInspector(context.applicationContext)
     private val directTools = DirectTools(context.applicationContext)
@@ -74,12 +74,12 @@ class ToolDispatcher(
         if (name != "task_done" && stepsUsed >= MAX_STEPS) {
             return recordAndReturn(
                 name,
-                fail("step_limit", "Reached the 25-step task budget. Tell the user where you stopped.")
+                fail("step_limit", "Reached the $MAX_STEPS-step task budget. Tell the user where you stopped.")
             )
         }
 
         val actionSig = buildRepeatSignature(name, args)
-        if (actionSig == lastActionSignature && name != "wait" && name != "inspect_screen" && name != "watch_screen") {
+        if (actionSig == lastActionSignature && name != "wait" && name != "inspect_screen" && name != "watch_screen" && name != "look_at_screen") {
             repeatCount++
             if (repeatCount >= 3) {
                 return recordAndReturn(
@@ -116,6 +116,7 @@ class ToolDispatcher(
             "github_push_project", "github_check_status", "get_weather", "web_search_summary",
             "deep_think_plan", "mcp_list_tools", "mcp_call_tool", "sync_cloud_rules",
             "read_document_summary", "analyze_gallery_photo", "run_routine", "ask_attached_file" -> LONG_TOOL_TIMEOUT_SECONDS
+            "tap", "tap_xy", "type_text", "swipe", "scroll", "press_key" -> SCREEN_ACTION_TIMEOUT_SECONDS
             else -> TOOL_TIMEOUT_SECONDS
         }
     }
@@ -509,11 +510,15 @@ class ToolDispatcher(
 
     private fun recordAndReturn(tool: String, result: JsonObject): JsonObject {
         val ok = result.get("ok")?.asBoolean ?: false
+        val err = result.get("error")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+        if (!ok) {
+            android.util.Log.w(TAG, "Tool '$tool' failed: error=${err.ifEmpty { "unknown" }}")
+        }
         synchronized(auditLog) {
             if (auditLog.size >= MAX_AUDIT_ENTRIES) {
                 auditLog.removeFirst()
             }
-            auditLog.addLast(AuditEntry(System.currentTimeMillis(), tool, ok))
+            auditLog.addLast(AuditEntry(System.currentTimeMillis(), tool, ok, err))
         }
         return result
     }
@@ -562,8 +567,10 @@ class ToolDispatcher(
     }
 
     companion object {
+        private const val TAG = "ToolDispatcher"
         private const val MAX_STEPS = 40
         private const val TOOL_TIMEOUT_SECONDS = 8L
+        private const val SCREEN_ACTION_TIMEOUT_SECONDS = 16L
         private const val LONG_TOOL_TIMEOUT_SECONDS = 60L
         private const val MAX_AUDIT_ENTRIES = 50
     }

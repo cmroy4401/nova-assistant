@@ -317,16 +317,23 @@ class AttachmentChatManager(
                             pendingOcrHint = cap.ocrLines
                             JsonObject().apply {
                                 addProperty("ok", true)
+                                addProperty("image_sent_verified", true)
+                                addProperty("image_width", cap.imageWidth)
+                                addProperty("image_height", cap.imageHeight)
+                                addProperty("image_bytes", cap.jpegBytes.size)
                                 if (cap.appName.isNotBlank()) addProperty("app", cap.appName)
                                 addProperty("element_count", cap.elementCount)
                                 if (cap.ocrLines.isNotBlank()) addProperty("ocr_text", cap.ocrLines)
                                 addProperty(
                                     "message",
-                                    "Live HD Set-of-Mark screenshot attached (${cap.jpegBytes.size} bytes) with 0..1000 coordinate grid and [number] boxes."
+                                    "Live HD Set-of-Mark screenshot attached (${cap.imageWidth}x${cap.imageHeight}, ${cap.jpegBytes.size} bytes) with 0..1000 coordinate grid and [number] boxes. Analyze this newest screenshot before describing."
                                 )
                             }
                         } else {
-                            fail(cap.error.ifBlank { "screenshot_failed" }, "Could not capture live screenshot.")
+                            fail(
+                                cap.error.ifBlank { "screenshot_failed" },
+                                cap.errorDetail.ifBlank { "Could not capture live screenshot." }
+                            )
                         }
                     }
                     else -> {
@@ -339,7 +346,13 @@ class AttachmentChatManager(
                                 pendingScreenshotBytes = cap.jpegBytes
                                 pendingOcrHint = cap.ocrLines
                                 res.addProperty("vision_attached", true)
+                                res.addProperty("image_sent_verified", true)
+                                res.addProperty("image_width", cap.imageWidth)
+                                res.addProperty("image_height", cap.imageHeight)
                                 if (cap.ocrLines.isNotBlank()) res.addProperty("ocr_text", cap.ocrLines)
+                            } else {
+                                res.addProperty("vision_attached", false)
+                                res.addProperty("vision_error", cap.error.ifBlank { "screenshot_failed" })
                             }
                         }
                         res

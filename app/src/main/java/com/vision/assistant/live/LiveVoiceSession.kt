@@ -309,19 +309,30 @@ class LiveVoiceSession(
             }
 
             val responses = ArrayList<Pair<GeminiLiveClient.FunctionCallItem, JsonObject>>(calls.size)
+            var sentScreenshotInBatch = false
             try {
                 for (call in calls) {
                     if (!active.get()) break
                     val result = if (call.name == "look_at_screen") {
-                        captureAndSendScreenshot()
+                        val shot = captureAndSendScreenshot()
+                        if (shot.get("image_sent_verified")?.asBoolean == true) {
+                            sentScreenshotInBatch = true
+                        }
+                        shot
                     } else {
                         val res = toolDispatcher.dispatch(call.name, call.args)
                         if (com.vision.assistant.tools.ScreenVisionCapture.shouldAutoAttachVision(call.name, res)) {
                             val shot = captureAndSendScreenshot()
-                            if (shot.get("ok")?.asBoolean == true) {
+                            if (shot.get("ok")?.asBoolean == true && shot.get("image_sent_verified")?.asBoolean == true) {
+                                sentScreenshotInBatch = true
                                 res.addProperty("vision_attached", true)
+                                res.addProperty("image_sent_verified", true)
                                 val ocr = shot.get("ocr_text")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
                                 if (ocr.isNotBlank()) res.addProperty("ocr_text", ocr)
+                            } else {
+                                res.addProperty("vision_attached", false)
+                                val err = shot.get("error")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                                if (err.isNotBlank()) res.addProperty("vision_error", err)
                             }
                         }
                         res
@@ -337,7 +348,14 @@ class LiveVoiceSession(
             }
 
             if (active.get() && responses.isNotEmpty()) {
-                client?.sendToolResponses(responses)
+                // Allow realtimeInput.video frame to register in Gemini Live before toolResponse triggers speech.
+                if (sentScreenshotInBatch) {
+                    delay(260L)
+                }
+                val respSent = client?.sendToolResponses(responses) ?: false
+                if (!respSent) {
+                    android.util.Log.w("LiveVoiceSession", "Failed to deliver toolResponse over WebSocket")
+                }
                 if (!pcmPlayer.isPlaying()) {
                     updateState(OrbState.LISTENING)
                 }
@@ -348,23 +366,40 @@ class LiveVoiceSession(
     private suspend fun captureAndSendScreenshot(): JsonObject {
         val cap = com.vision.assistant.tools.ScreenVisionCapture.capture(toolDispatcher.screenInspector)
         val bytes = cap.jpegBytes
-        return if (cap.ok && bytes != null && bytes.isNotEmpty()) {
-            client?.sendImageChunk(bytes)
-            JsonObject().apply {
-                addProperty("ok", true)
-                if (cap.appName.isNotBlank()) addProperty("app", cap.appName)
-                addProperty("element_count", cap.elementCount)
-                if (cap.ocrLines.isNotBlank()) addProperty("ocr_text", cap.ocrLines)
+        if (!cap.ok || bytes == null || bytes.isEmpty()) {
+            return JsonObject().apply {
+                addProperty("ok", false)
+                addProperty("image_sent_verified", false)
+                addProperty("error", cap.error.ifBlank { "screenshot_failed" })
+                if (cap.errorDetail.isNotBlank()) addProperty("detail", cap.errorDetail)
+            }
+        }
+        val ws = client
+        val sent = ws?.sendImageChunk(bytes) == true
+        if (!sent) {
+            return JsonObject().apply {
+                addProperty("ok", false)
+                addProperty("image_sent_verified", false)
+                addProperty("error", "image_send_failed")
                 addProperty(
-                    "message",
-                    "HD annotated screenshot sent (${bytes.size} bytes) with 0..1000 coordinate grid, [number] element boxes, and OCR coordinates."
+                    "detail",
+                    "Screenshot was captured (${cap.imageWidth}x${cap.imageHeight}), but WebSocket transmission failed. Do not describe the screen from memory."
                 )
             }
-        } else {
-            JsonObject().apply {
-                addProperty("ok", false)
-                addProperty("error", cap.error.ifBlank { "screenshot_failed" })
-            }
+        }
+        return JsonObject().apply {
+            addProperty("ok", true)
+            addProperty("image_sent_verified", true)
+            addProperty("image_width", cap.imageWidth)
+            addProperty("image_height", cap.imageHeight)
+            addProperty("image_bytes", bytes.size)
+            if (cap.appName.isNotBlank()) addProperty("app", cap.appName)
+            addProperty("element_count", cap.elementCount)
+            if (cap.ocrLines.isNotBlank()) addProperty("ocr_text", cap.ocrLines)
+            addProperty(
+                "message",
+                "Fresh live screenshot (${cap.imageWidth}x${cap.imageHeight}, ${bytes.size} bytes) transmitted via realtimeInput.video. Analyze this newest frame and ocr_text before answering; never describe an earlier screen."
+            )
         }
     }
 
