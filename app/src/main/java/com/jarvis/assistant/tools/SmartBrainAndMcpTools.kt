@@ -213,7 +213,7 @@ class SmartBrainAndMcpTools(private val prefs: JarvisPreferences) {
         }
         val fetched = fetchRulesSync(targetUrl)
             ?: return fail("rules_fetch_failed", "Could not download rules from $targetUrl.")
-        val capped = fetched.trim().take(4000)
+        val capped = fetched.trim().take(JarvisPreferences.MAX_CLOUD_RULES_CHARS)
         prefs.setCachedCloudRules(capped)
         return JsonObject().apply {
             addProperty("ok", true)

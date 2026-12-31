@@ -126,7 +126,7 @@ class JarvisPreferences(context: Context) {
     fun getCachedCloudRules(): String = prefs.getString(KEY_CLOUD_RULES_CACHE, "")?.trim().orEmpty()
 
     fun setCachedCloudRules(text: String) {
-        prefs.edit().putString(KEY_CLOUD_RULES_CACHE, text.trim().take(4000)).apply()
+        prefs.edit().putString(KEY_CLOUD_RULES_CACHE, text.trim().take(MAX_CLOUD_RULES_CHARS)).apply()
     }
 
     fun getVoice(): String {
@@ -205,6 +205,7 @@ class JarvisPreferences(context: Context) {
     }
 
     companion object {
+        const val MAX_CLOUD_RULES_CHARS = 12_000
         private const val SECURE_PREFS_NAME = "jarvis_secure_prefs"
         private const val SETTINGS_PREFS_NAME = "jarvis_settings"
         private const val KEY_API_KEY = "gemini_api_key"
