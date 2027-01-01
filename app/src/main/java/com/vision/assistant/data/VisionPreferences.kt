@@ -55,6 +55,9 @@ class VisionPreferences(context: Context) {
     private val _isDarkThemeFlow = MutableStateFlow(isDarkTheme())
     val isDarkThemeFlow: StateFlow<Boolean> = _isDarkThemeFlow.asStateFlow()
 
+    private val _deepThinkingEnabledFlow = MutableStateFlow(isDeepThinkingEnabled())
+    val deepThinkingEnabledFlow: StateFlow<Boolean> = _deepThinkingEnabledFlow.asStateFlow()
+
     fun getApiKey(): String? = securePrefs.getString(KEY_API_KEY, null)?.trim()?.ifBlank { null }
 
     fun setApiKey(rawKey: String) {
@@ -158,6 +161,13 @@ class VisionPreferences(context: Context) {
         _isDarkThemeFlow.value = isDark
     }
 
+    fun isDeepThinkingEnabled(): Boolean = prefs.getBoolean(KEY_DEEP_THINKING, true)
+
+    fun setDeepThinkingEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DEEP_THINKING, enabled).apply()
+        _deepThinkingEnabledFlow.value = enabled
+    }
+
     fun getUserName(): String = prefs.getString(KEY_USER_NAME, "")?.trim().orEmpty()
 
     fun getLanguage(): String = prefs.getString(KEY_LANGUAGE, "auto")?.trim().orEmpty().ifBlank { "auto" }
@@ -216,6 +226,7 @@ class VisionPreferences(context: Context) {
         private const val KEY_VOICE = "selected_voice"
         private const val KEY_WAKE_WORD = "wake_word_enabled"
         private const val KEY_DARK_THEME = "dark_theme"
+        private const val KEY_DEEP_THINKING = "deep_thinking_enabled"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_BATTERY_PROMPT_SHOWN = "battery_prompt_shown"

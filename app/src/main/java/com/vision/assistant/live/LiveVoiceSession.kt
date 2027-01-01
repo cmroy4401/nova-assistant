@@ -76,6 +76,8 @@ class LiveVoiceSession(
     @Volatile
     private var currentLiveModel = com.vision.assistant.data.VisionConstants.GEMINI_MODEL
     @Volatile
+    private var sessionDeepThinking = true
+    @Volatile
     private var activeResumptionHandle: String? = null
     @Volatile
     private var modelInteractionStatus = "IDLE"
@@ -90,6 +92,7 @@ class LiveVoiceSession(
         greetedThisSession.set(false)
         reconnectCount = 0
         currentLiveModel = com.vision.assistant.data.VisionConstants.GEMINI_MODEL
+        sessionDeepThinking = prefs.isDeepThinkingEnabled()
         activeResumptionHandle = null
         modelInteractionStatus = "IDLE"
         val apiKey = prefs.getApiKey()
@@ -225,7 +228,7 @@ class LiveVoiceSession(
             includeTools = true,
             model = currentLiveModel,
             resumptionHandle = if (isReconnect) activeResumptionHandle else null,
-            enableDeepThinking = false,
+            enableDeepThinking = sessionDeepThinking,
             listener = object : GeminiLiveClient.Listener {
                 override fun onSetupComplete() {
                     setupCompleted = true
@@ -330,6 +333,16 @@ class LiveVoiceSession(
                         code != 1000 &&
                         currentLiveModel == com.vision.assistant.data.VisionConstants.GEMINI_MODEL
                     ) {
+                        if (sessionDeepThinking) {
+                            android.util.Log.w(
+                                "LiveVoiceSession",
+                                "Setup closed (code=$code) with HIGH thinking; retrying MINIMAL on gemini-4-live"
+                            )
+                            sessionDeepThinking = false
+                            activeResumptionHandle = null
+                            connectSocket(apiKey, isReconnect = false)
+                            return
+                        }
                         android.util.Log.w(
                             "LiveVoiceSession",
                             "Primary model closed before setup (code=$code); switching to fallback"
@@ -351,6 +364,19 @@ class LiveVoiceSession(
                     if (!setupCompleted &&
                         currentLiveModel == com.vision.assistant.data.VisionConstants.GEMINI_MODEL
                     ) {
+                        if (sessionDeepThinking) {
+                            android.util.Log.w(
+                                "LiveVoiceSession",
+                                "Setup failed ($errorSummary) with HIGH thinking; retrying MINIMAL on gemini-4-live"
+                            )
+                            sessionDeepThinking = false
+                            activeResumptionHandle = null
+                            scope.launch {
+                                delay(200L)
+                                if (active.get()) connectSocket(apiKey, isReconnect = false)
+                            }
+                            return
+                        }
                         android.util.Log.w(
                             "LiveVoiceSession",
                             "Primary model setup failed ($errorSummary); switching to fallback"

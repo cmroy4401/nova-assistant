@@ -304,7 +304,7 @@ class GeminiLiveClient(
                 add("speechConfig", speechConfig)
                 if (isGemini4Live) {
                     add("thinkingConfig", JsonObject().apply {
-                        addProperty("thinkingLevel", if (enableDeepThinking) "LOW" else "MINIMAL")
+                        addProperty("thinkingLevel", if (enableDeepThinking) "HIGH" else "MINIMAL")
                     })
                 }
             }

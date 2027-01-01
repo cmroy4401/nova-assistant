@@ -229,7 +229,13 @@ class AttachmentChatManager(
 
         val toolsArr = JsonArray().apply {
             add(JsonObject().apply {
-                add("functionDeclarations", ToolDeclarations.buildFunctionDeclarations())
+                add(
+                    "functionDeclarations",
+                    ToolDeclarations.buildFunctionDeclarationsForIntent(
+                        queryHint = cleanMsg,
+                        hasAttachment = (att != null)
+                    )
+                )
             })
         }
 
@@ -237,21 +243,27 @@ class AttachmentChatManager(
         val executedTools = ArrayList<String>()
         var lastToolName: String? = null
         for (round in 0 until MAX_TEXT_TOOL_ROUNDS) {
-            val payload = JsonObject().apply {
-                add("systemInstruction", JsonObject().apply {
-                    add("parts", JsonArray().apply {
-                        add(JsonObject().apply { addProperty("text", systemPrompt) })
-                    })
-                })
-                add("contents", contents)
-                add("tools", toolsArr)
-            }
-
-            val body = payload.toString().toRequestBody(JSON_MEDIA)
             var respJson: JsonObject? = null
             var lastErr = "Request failed."
             var lastCode = 0
             for (model in com.vision.assistant.data.VisionConstants.GEMINI_REST_CHAT_MODELS) {
+                val payload = JsonObject().apply {
+                    add("systemInstruction", JsonObject().apply {
+                        add("parts", JsonArray().apply {
+                            add(JsonObject().apply { addProperty("text", systemPrompt) })
+                        })
+                    })
+                    add("contents", contents)
+                    add("tools", toolsArr)
+                    if (model.contains("gemini-4-hydrogen", ignoreCase = true)) {
+                        add("generationConfig", JsonObject().apply {
+                            add("thinkingConfig", JsonObject().apply {
+                                addProperty("thinkingLevel", "HIGH")
+                            })
+                        })
+                    }
+                }
+                val body = payload.toString().toRequestBody(JSON_MEDIA)
                 val req = Request.Builder()
                     .url("$GEMINI_REST_BASE/$model:generateContent?key=$apiKey")
                     .post(body)

@@ -142,11 +142,15 @@ fun WorkspaceDashboardView(onBack: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         DashAction("save memory", palette.primary) {
                             if (memKeyDraft.isNotBlank() && memValDraft.isNotBlank()) {
-                                memoryStore.saveMemory(memKeyDraft, memValDraft)
-                                memKeyDraft = ""
-                                memValDraft = ""
-                                refreshAll()
-                                statusMsg = "saved memory"
+                                val saved = memoryStore.saveMemory(memKeyDraft, memValDraft)
+                                if (saved) {
+                                    memKeyDraft = ""
+                                    memValDraft = ""
+                                    refreshAll()
+                                    statusMsg = "saved memory"
+                                } else {
+                                    statusMsg = "blocked: passwords, PINs, OTPs & cards are not allowed"
+                                }
                             }
                         }
                         if (memories.isNotEmpty()) {

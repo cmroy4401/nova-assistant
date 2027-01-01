@@ -69,9 +69,11 @@ fun SettingsScreen(
     }
     val voiceManager = remember(context) { VoiceProfileManager(context) }
     val memoryStore = remember(context) { VisionMemoryStore(context) }
+    val prefs = remember(context) { com.vision.assistant.data.VisionPreferences(context) }
     val scope = rememberCoroutineScope()
     var voiceSamples by remember { mutableIntStateOf(voiceManager.sampleCount) }
     var voiceLockEnabled by remember { mutableStateOf(voiceManager.isEnabled) }
+    var deepThinkingEnabled by remember { mutableStateOf(prefs.isDeepThinkingEnabled()) }
     var recordingVoice by remember { mutableStateOf(false) }
     var voiceStatus by remember { mutableStateOf("") }
     var memoryCount by remember { mutableIntStateOf(memoryStore.getAllMemories().size) }
@@ -213,6 +215,37 @@ fun SettingsScreen(
                 onCheckedChange = {
                     voiceLockEnabled = it
                     voiceManager.isEnabled = it
+                }
+            )
+        }
+        HairlineDivider()
+
+        // Row 6b - deep thinking (HIGH)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    val next = !deepThinkingEnabled
+                    deepThinkingEnabled = next
+                    prefs.setDeepThinkingEnabled(next)
+                }
+                .padding(vertical = 22.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "deep thinking · high",
+                style = VisionTypography.bodyLight,
+                color = palette.primary
+            )
+            MonochromeSwitch(
+                checked = deepThinkingEnabled,
+                onCheckedChange = {
+                    deepThinkingEnabled = it
+                    prefs.setDeepThinkingEnabled(it)
                 }
             )
         }

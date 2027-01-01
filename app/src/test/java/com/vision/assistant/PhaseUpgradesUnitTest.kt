@@ -8,6 +8,7 @@ import com.vision.assistant.data.VisionMemoryStore
 import com.vision.assistant.data.VisionRoutineStore
 import com.vision.assistant.live.GeminiLiveClient
 import com.vision.assistant.live.PromptBuilder
+import com.vision.assistant.live.ToolDeclarations
 import com.vision.assistant.tools.AttachmentChatManager
 import com.vision.assistant.tools.SmartBrainAndMcpTools
 import com.vision.assistant.tools.ToolDispatcher
@@ -270,7 +271,7 @@ class PhaseUpgradesUnitTest {
         ).getAsJsonObject("setup")
 
         assertEquals(
-            "LOW",
+            "HIGH",
             deepSetup.getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig").get("thinkingLevel").asString
         )
         assertEquals("resume-xyz-99", deepSetup.getAsJsonObject("sessionResumption").get("handle").asString)
@@ -323,5 +324,53 @@ class PhaseUpgradesUnitTest {
         assertEquals(listOf("IN_PROGRESS", "IDLE"), statuses)
         assertEquals("tok-777", capturedHandle)
         assertTrue(capturedResumable)
+    }
+
+    @Test
+    fun toolDeclarations_filtersByIntentAndFallsBackToAllWhenGeneric() {
+        val allDecls = ToolDeclarations.buildFunctionDeclarations()
+        val codingDecls = ToolDeclarations.buildFunctionDeclarationsForIntent("github pe trading website push karo")
+        assertTrue(codingDecls.size() < allDecls.size())
+        val codingNames = (0 until codingDecls.size()).map { codingDecls[it].asJsonObject.get("name").asString }.toSet()
+        assertTrue("deep_think_plan" in codingNames)
+        assertTrue("github_push_project" in codingNames)
+        assertFalse("set_flashlight" in codingNames)
+
+        val genericDecls = ToolDeclarations.buildFunctionDeclarationsForIntent("hello kaise ho")
+        assertEquals(allDecls.size(), genericDecls.size())
+    }
+
+    @Test
+    fun visionMemoryStore_mergesConflictingKeysAndComputesVectorSimilarity() {
+        val initial = VisionMemoryStore.mergeMemoryEntryList(
+            existing = emptyList(),
+            key = "favourite_video_editor",
+            value = "CapCut",
+            category = VisionMemoryStore.CATEGORY_PREFERENCE,
+            nowMs = 1000L
+        )
+        assertEquals(1, initial.size)
+
+        val merged = VisionMemoryStore.mergeMemoryEntryList(
+            existing = initial,
+            key = "preferred_video_editor",
+            value = "VN Editor",
+            category = VisionMemoryStore.CATEGORY_PREFERENCE,
+            nowMs = 2000L
+        )
+        assertEquals(1, merged.size)
+        assertEquals("VN Editor", merged.first().value)
+        assertEquals(2, merged.first().useCount)
+
+        val simRelated = VisionMemoryStore.computeVectorSimilarity(
+            "capcut reels editng",
+            "Use CapCut for reels trimming"
+        )
+        val simUnrelated = VisionMemoryStore.computeVectorSimilarity(
+            "capcut reels editng",
+            "New Delhi weather temperature forecast"
+        )
+        assertTrue(simRelated > simUnrelated)
+        assertTrue(simRelated > 0.35)
     }
 }

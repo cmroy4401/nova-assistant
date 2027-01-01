@@ -8,6 +8,45 @@ import com.google.gson.JsonObject
  */
 object ToolDeclarations {
 
+    private val GROUP_CORE_SCREEN = setOf(
+        "inspect_screen", "look_at_screen", "tap", "tap_xy", "swipe", "type_text",
+        "scroll", "scroll_and_tap", "watch_screen", "extract_screen_text",
+        "press_key", "wait", "open_app", "remember_fact", "task_done"
+    )
+
+    private val GROUP_PHONE_SYSTEM = setOf(
+        "set_alarm", "set_timer", "call_contact", "set_volume", "set_flashlight",
+        "open_play_store", "battery_status", "set_brightness", "set_dnd",
+        "toggle_network_panel", "send_whatsapp", "send_sms", "read_notifications",
+        "open_camera", "add_calendar_event", "set_voice"
+    )
+
+    private val GROUP_MEDIA_STUDIO = setOf(
+        "media_control", "play_youtube_direct", "list_recent_media", "edit_photo",
+        "create_collage", "edit_video", "photos_to_video", "video_edit_status",
+        "share_latest_media"
+    )
+
+    private val GROUP_FILES_DOCS = setOf(
+        "list_recent_docs", "read_document_summary", "analyze_gallery_photo",
+        "ask_attached_file", "manage_note"
+    )
+
+    private val GROUP_CODING_GITHUB = setOf(
+        "deep_think_plan", "save_project_file", "read_project_file", "list_projects",
+        "preview_web_project", "export_project_zip", "github_create_repo",
+        "github_push_file", "github_push_project", "github_check_status"
+    )
+
+    private val GROUP_WEB_SEARCH = setOf(
+        "open_url", "web_search_summary", "get_weather"
+    )
+
+    private val GROUP_MEMORY_ROUTINE_MCP = setOf(
+        "list_memories", "delete_memory", "manage_routine", "run_routine",
+        "mcp_list_tools", "mcp_call_tool", "sync_cloud_rules"
+    )
+
     private val ASYNC_CAPABLE_TOOLS = setOf(
         "inspect_screen", "look_at_screen", "tap", "swipe", "scroll_and_tap", "watch_screen",
         "open_app", "open_url", "deep_think_plan", "save_project_file", "github_create_repo",
@@ -16,18 +55,66 @@ object ToolDeclarations {
         "web_search_summary", "read_document_summary", "analyze_gallery_photo", "ask_attached_file"
     )
 
-    fun buildFunctionDeclarations(nonBlockingAsync: Boolean = false): JsonArray {
+    fun selectToolNamesForIntent(queryHint: String, hasAttachment: Boolean = false): Set<String>? {
+        val q = queryHint.lowercase().trim()
+        if (q.isEmpty() && !hasAttachment) return null
+
+        val matched = LinkedHashSet<String>()
+        var domainHits = 0
+
+        if (hasAttachment || Regex("""\b(file|pdf|doc|document|note|notes|gallery|screenshot|attached|attach)\b""").containsMatchIn(q)) {
+            matched.addAll(GROUP_FILES_DOCS)
+            domainHits++
+        }
+        if (Regex("""\b(alarm|timer|call|phone|ring|volume|awaaz|torch|flashlight|flash|play store|install|battery|brightness|dnd|wifi|bluetooth|hotspot|whatsapp|sms|message|msg|notification|camera|calendar|voice|awaaz)\b""").containsMatchIn(q)) {
+            matched.addAll(GROUP_PHONE_SYSTEM)
+            domainHits++
+        }
+        if (Regex("""\b(song|music|play|pause|youtube|video|photo|pic|image|collage|edit|filter|trim|crop|reel|share|media|movies)\b""").containsMatchIn(q)) {
+            matched.addAll(GROUP_MEDIA_STUDIO)
+            domainHits++
+        }
+        if (Regex("""\b(code|coding|website|web|html|css|js|app|project|build|banao|github|repo|push|commit|zip|plan|think|architecture)\b""").containsMatchIn(q)) {
+            matched.addAll(GROUP_CODING_GITHUB)
+            domainHits++
+        }
+        if (Regex("""\b(search|google|weather|mausam|news|link|url|browser|chrome|website|site|kholo)\b""").containsMatchIn(q)) {
+            matched.addAll(GROUP_WEB_SEARCH)
+            domainHits++
+        }
+        if (Regex("""\b(memory|memories|yaad|bhool|forget|routine|habit|briefing|trading mode|sleep mode|mcp|cloud rules|gist)\b""").containsMatchIn(q)) {
+            matched.addAll(GROUP_MEMORY_ROUTINE_MCP)
+            domainHits++
+        }
+
+        if (domainHits == 0) return null
+        matched.addAll(GROUP_CORE_SCREEN)
+        return matched
+    }
+
+    fun buildFunctionDeclarationsForIntent(
+        queryHint: String,
+        hasAttachment: Boolean = false,
+        nonBlockingAsync: Boolean = false
+    ): JsonArray {
+        val allowed = selectToolNamesForIntent(queryHint, hasAttachment)
         val raw = buildBaseDeclarations()
-        if (nonBlockingAsync) {
-            for (i in 0 until raw.size()) {
-                val obj = raw[i].asJsonObject
-                val toolName = obj.get("name")?.asString.orEmpty()
-                if (toolName in ASYNC_CAPABLE_TOOLS) {
+        val out = JsonArray()
+        for (i in 0 until raw.size()) {
+            val obj = raw[i].asJsonObject
+            val toolName = obj.get("name")?.asString.orEmpty()
+            if (allowed == null || toolName in allowed) {
+                if (nonBlockingAsync && toolName in ASYNC_CAPABLE_TOOLS) {
                     obj.addProperty("behavior", "NON_BLOCKING")
                 }
+                out.add(obj)
             }
         }
-        return raw
+        return out
+    }
+
+    fun buildFunctionDeclarations(nonBlockingAsync: Boolean = false): JsonArray {
+        return buildFunctionDeclarationsForIntent("", hasAttachment = false, nonBlockingAsync = nonBlockingAsync)
     }
 
     private fun buildBaseDeclarations(): JsonArray {

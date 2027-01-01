@@ -38,7 +38,7 @@ class VisionMemoryStore(context: Context) {
         val resolvedCategory = normalizeCategory(category).ifEmpty { inferCategory(cleanKey, cleanValue) }
         val now = System.currentTimeMillis()
         val entries = getAllMemories().toMutableList()
-        val existingIdx = entries.indexOfFirst { it.key.equals(cleanKey, ignoreCase = true) }
+        val existingIdx = findExactOrConflictingIndex(entries, cleanKey, cleanValue, resolvedCategory)
 
         if (existingIdx >= 0) {
             val prev = entries.removeAt(existingIdx)
@@ -170,6 +170,7 @@ class VisionMemoryStore(context: Context) {
         private const val KEY_MEMORIES = "memories_json"
         private const val MAX_ENTRIES = 500
         private const val PROMPT_MEMORY_LIMIT = 20
+        private const val EMBEDDING_DIMS = 96
 
         const val CATEGORY_PREFERENCE = "preference"
         const val CATEGORY_INSTRUCTION = "instruction"
@@ -183,6 +184,10 @@ class VisionMemoryStore(context: Context) {
             CATEGORY_PROJECT,
             CATEGORY_FACT,
             CATEGORY_ROUTINE
+        )
+
+        private val KEY_BOILERPLATE_TOKENS = setOf(
+            "favourite", "favorite", "preferred", "prefer", "user", "my", "custom", "rule", "app", "setting"
         )
 
         private val SECRET_KEY_HINTS = listOf(
@@ -241,6 +246,114 @@ class VisionMemoryStore(context: Context) {
             )
         }
 
+        fun extractTopicTokens(rawKey: String): Set<String> {
+            return rawKey.lowercase()
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.length >= 2 && it !in KEY_BOILERPLATE_TOKENS }
+                .toSet()
+        }
+
+        fun findExactOrConflictingIndex(
+            entries: List<MemoryEntry>,
+            cleanKey: String,
+            cleanValue: String,
+            category: String
+        ): Int {
+            val exact = entries.indexOfFirst { it.key.equals(cleanKey, ignoreCase = true) }
+            if (exact >= 0) return exact
+
+            val newTokens = extractTopicTokens(cleanKey)
+            if (newTokens.isEmpty()) return -1
+
+            for (i in entries.indices) {
+                val e = entries[i]
+                if (e.category != category && category != CATEGORY_PREFERENCE) continue
+                val existingTokens = extractTopicTokens(e.key)
+                if (existingTokens.isEmpty()) continue
+                val overlap = newTokens.intersect(existingTokens).size
+                val union = newTokens.union(existingTokens).size
+                val jaccard = overlap.toDouble() / union.toDouble()
+                if (jaccard >= 0.65) {
+                    return i
+                }
+                if (e.category == category && computeVectorSimilarity(cleanKey, e.key) >= 0.80 && overlap >= 1) {
+                    return i
+                }
+                if (cleanValue.equals(e.value, ignoreCase = true) && overlap >= 1) {
+                    return i
+                }
+            }
+            return -1
+        }
+
+        fun mergeMemoryEntryList(
+            existing: List<MemoryEntry>,
+            key: String,
+            value: String,
+            category: String = "",
+            nowMs: Long = System.currentTimeMillis()
+        ): List<MemoryEntry> {
+            val cleanKey = key.trim()
+            val cleanValue = value.trim()
+            if (cleanKey.isEmpty() || cleanValue.isEmpty() || isSensitiveMemory(cleanKey, cleanValue)) {
+                return existing
+            }
+            val resolvedCategory = normalizeCategory(category).ifEmpty { inferCategory(cleanKey, cleanValue) }
+            val next = existing.toMutableList()
+            val idx = findExactOrConflictingIndex(next, cleanKey, cleanValue, resolvedCategory)
+            if (idx >= 0) {
+                val prev = next.removeAt(idx)
+                next.add(
+                    0,
+                    MemoryEntry(
+                        key = cleanKey,
+                        value = cleanValue,
+                        timestamp = prev.timestamp,
+                        useCount = prev.useCount + 1,
+                        lastUsed = nowMs,
+                        category = resolvedCategory
+                    )
+                )
+            } else {
+                next.add(0, MemoryEntry(cleanKey, cleanValue, nowMs, useCount = 1, lastUsed = nowMs, category = resolvedCategory))
+            }
+            return next
+        }
+
+        fun computeVectorSimilarity(textA: String, textB: String): Double {
+            val a = textA.lowercase().trim()
+            val b = textB.lowercase().trim()
+            if (a.isEmpty() || b.isEmpty()) return 0.0
+            val va = embedTextVector(a)
+            val vb = embedTextVector(b)
+            var dot = 0.0
+            var normA = 0.0
+            var normB = 0.0
+            for (i in 0 until EMBEDDING_DIMS) {
+                dot += va[i] * vb[i]
+                normA += va[i] * va[i]
+                normB += vb[i] * vb[i]
+            }
+            if (normA <= 0.0 || normB <= 0.0) return 0.0
+            return dot / (kotlin.math.sqrt(normA) * kotlin.math.sqrt(normB))
+        }
+
+        private fun embedTextVector(text: String): DoubleArray {
+            val vec = DoubleArray(EMBEDDING_DIMS)
+            val tokens = text.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+            for (tok in tokens) {
+                val h = (tok.hashCode() and 0x7FFFFFFF) % EMBEDDING_DIMS
+                vec[h] += 2.0
+                if (tok.length >= 3) {
+                    for (i in 0..tok.length - 3) {
+                        val triHash = (tok.substring(i, i + 3).hashCode() and 0x7FFFFFFF) % EMBEDDING_DIMS
+                        vec[triHash] += 1.0
+                    }
+                }
+            }
+            return vec
+        }
+
         fun selectRelevantMemories(
             entries: List<MemoryEntry>,
             queryHint: String,
@@ -255,14 +368,17 @@ class VisionMemoryStore(context: Context) {
             return entries.sortedWith(
                 compareByDescending<MemoryEntry> { entry ->
                     val hay = "${entry.key} ${entry.value} ${entry.category}".lowercase()
-                    val overlapScore = queryTokens.count { token -> hay.contains(token) } * 100
+                    val overlapScore = queryTokens.count { token -> hay.contains(token) } * 45
+                    val vectorScore = if (queryHint.isNotBlank()) {
+                        (computeVectorSimilarity(queryHint, hay) * 120.0).toInt()
+                    } else 0
                     val categoryBoost = when (entry.category) {
                         CATEGORY_INSTRUCTION -> 30
                         CATEGORY_PREFERENCE -> 20
                         CATEGORY_PROJECT -> 15
                         else -> 0
                     }
-                    overlapScore + categoryBoost + entry.useCount.coerceAtMost(25)
+                    overlapScore + vectorScore + categoryBoost + entry.useCount.coerceAtMost(25)
                 }.thenByDescending { it.lastUsed }
             ).take(limit)
         }
@@ -270,7 +386,7 @@ class VisionMemoryStore(context: Context) {
         fun formatEntriesForPrompt(entries: List<MemoryEntry>): String {
             if (entries.isEmpty()) return ""
             return buildString {
-                appendLine("Saved user memory (retrieved by relevance & priority):")
+                appendLine("Saved user memory (retrieved by semantic relevance & priority):")
                 for (entry in entries) {
                     appendLine("- [${entry.category}] ${entry.key}: ${entry.value}")
                 }
