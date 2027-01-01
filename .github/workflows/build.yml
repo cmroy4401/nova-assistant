@@ -34,7 +34,7 @@ jobs:
       - name: Download sherpa-onnx Speaker Verification assets
         run: |
           mkdir -p app/libs app/src/main/assets
-          curl -fSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.10.30/sherpa-onnx-1.10.30.aar" -o app/libs/sherpa-onnx.aar || echo "Warning: sherpa-onnx AAR download failed, continuing with fallback verifier"
+          curl -fSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar" -o app/libs/sherpa-onnx.aar || echo "Warning: sherpa-onnx AAR download failed, continuing with fallback verifier"
           curl -fSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM++.onnx" -o app/src/main/assets/speaker_model.onnx || echo "Warning: speaker model download failed, continuing with fallback verifier"
           ls -lh app/libs/ app/src/main/assets/ || true
 

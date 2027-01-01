@@ -96,8 +96,8 @@ class AttachmentChatManager(
         val ext = rawName.substringAfterLast('.', "").lowercase()
 
         var localText: String? = null
-        if (isTextLike(mime, ext) && sizeBytes <= 250_000L) {
-            localText = readUtf8Bounded(uri, 60_000)
+        if (isTextLike(mime, ext) && sizeBytes <= 512_000L) {
+            localText = readUtf8Bounded(uri, 120_000)
         } else if (ext in setOf("zip", "apk", "docx", "xlsx", "pptx") || mime == "application/zip") {
             localText = inspectZipContents(uri, ext)
         }
@@ -182,14 +182,24 @@ class AttachmentChatManager(
         }
         if (cleanMsg.isEmpty()) return fail("empty_message", "Type a message or attach a file.")
 
-        val memoryContext = com.vision.assistant.data.VisionMemoryStore(appContext).formatForPrompt()
+        val memoryContext = com.vision.assistant.data.VisionMemoryStore(appContext).formatForPrompt(cleanMsg)
         val cloudRules = prefs.getCachedCloudRules()
+        val olderSummary = if (recentHistory.size > 8) {
+            val olderMsgs = recentHistory.dropLast(8).map {
+                com.vision.assistant.data.ChatHistoryStore.StoredMessage(it.first, it.second, 0L)
+            }
+            com.vision.assistant.data.ConversationContextManager.formatRecentHistory(olderMsgs, maxRecent = 4)
+        } else ""
+        val recovery = com.vision.assistant.data.ConversationContextManager(appContext)
+            .buildRecoveryContext(isReconnect = false)
         val basePrompt = PromptBuilder.build(
             userName = prefs.getUserName(),
             language = prefs.getLanguage(),
             memoryContext = memoryContext,
             cloudRules = cloudRules,
             activeAttachmentSummary = att?.let { "${it.name} (${it.formattedSize()}, ${it.mimeType})" }.orEmpty(),
+            conversationHistoryContext = olderSummary,
+            recoveryContext = recovery,
             isTextChat = true
         )
         val systemPrompt = if (att != null) {
@@ -224,6 +234,8 @@ class AttachmentChatManager(
         }
 
         toolDispatcher.resetTaskState()
+        val executedTools = ArrayList<String>()
+        var lastToolName: String? = null
         for (round in 0 until MAX_TEXT_TOOL_ROUNDS) {
             val payload = JsonObject().apply {
                 add("systemInstruction", JsonObject().apply {
@@ -303,6 +315,8 @@ class AttachmentChatManager(
             var pendingScreenshotBytes: ByteArray? = null
             var pendingOcrHint = ""
             for ((fnName, fnArgs) in fnCalls) {
+                lastToolName = fnName
+                executedTools.add(fnName)
                 val toolResult = when (fnName) {
                     "ask_attached_file" -> {
                         val q = fnArgs.get("question")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
@@ -387,10 +401,7 @@ class AttachmentChatManager(
             })
         }
 
-        return JsonObject().apply {
-            addProperty("ok", true)
-            addProperty("reply", "Completed steps.")
-        }
+        return buildExhaustedLoopResult(lastToolName, executedTools)
     }
 
     private fun ensureUploadedIfNeeded(apiKey: String, att: AttachedFile): AttachedFile {
@@ -421,9 +432,18 @@ class AttachmentChatManager(
         }
         val fullText = buildString {
             appendLine("[Attached ${att.categoryLabel()}: ${att.name} (${att.formattedSize()}, ${att.mimeType})]")
-            if (!att.localTextExtract.isNullOrBlank()) {
+            val rawExtract = att.localTextExtract
+            if (!rawExtract.isNullOrBlank()) {
+                val selected = selectRelevantChunks(rawExtract, textPrompt, MAX_PROMPT_EXTRACT_CHARS)
+                val isPartial = selected.length < rawExtract.length && att.geminiFileUri.isNullOrBlank()
                 appendLine("Extracted contents / metadata:")
-                appendLine(att.localTextExtract.take(25_000))
+                appendLine(selected)
+                if (isPartial) {
+                    appendLine()
+                    appendLine(
+                        "[PARTIAL EXTRACT: Showing ${selected.length} of ${rawExtract.length} extracted chars matched to your query. Do NOT claim the full file was analyzed; tell the user only this portion was inspected.]"
+                    )
+                }
                 appendLine()
             }
             append(textPrompt)
@@ -704,7 +724,67 @@ class AttachmentChatManager(
     companion object {
         const val MAX_FILE_BYTES = 100L * 1024L * 1024L // 100 MB
         private const val MAX_TEXT_TOOL_ROUNDS = 6
+        const val MAX_PROMPT_EXTRACT_CHARS = 25_000
+        private const val CHUNK_SIZE_CHARS = 5_000
         private const val GEMINI_REST_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+        fun buildExhaustedLoopResult(lastTool: String?, executedTools: List<String>): JsonObject {
+            return JsonObject().apply {
+                addProperty("ok", false)
+                addProperty("partial", true)
+                addProperty("error", "max_tool_rounds_reached")
+                if (!lastTool.isNullOrBlank()) addProperty("last_tool", lastTool)
+                addProperty("rounds_used", MAX_TEXT_TOOL_ROUNDS)
+                addProperty("tools_run", executedTools.size)
+                addProperty(
+                    "reply",
+                    "Task stopped after $MAX_TEXT_TOOL_ROUNDS AI steps (last tool: ${lastTool ?: "none"}) without a final answer. Tell me if you want me to continue."
+                )
+            }
+        }
+
+        fun selectRelevantChunks(fullText: String, query: String, maxChars: Int = MAX_PROMPT_EXTRACT_CHARS): String {
+            if (fullText.length <= maxChars) return fullText
+            if (maxChars <= 0) return ""
+
+            val chunks = ArrayList<Pair<Int, String>>()
+            var pos = 0
+            var idx = 0
+            while (pos < fullText.length) {
+                val end = minOf(fullText.length, pos + CHUNK_SIZE_CHARS)
+                chunks.add(idx to fullText.substring(pos, end))
+                pos = end
+                idx++
+            }
+            if (chunks.isEmpty()) return ""
+
+            val queryTokens = query.lowercase()
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.length >= 3 }
+                .distinct()
+
+            val scored = chunks.map { (chunkIdx, body) ->
+                val lower = body.lowercase()
+                val hits = if (queryTokens.isEmpty()) 0 else queryTokens.count { lower.contains(it) }
+                Triple(chunkIdx, hits, body)
+            }
+
+            // Always include the opening chunk (overview/headers), then highest keyword-matching chunks in original order.
+            val selectedIndices = linkedSetOf(0)
+            var used = chunks[0].second.length
+            val remaining = scored.drop(1)
+                .sortedWith(compareByDescending<Triple<Int, Int, String>> { it.second }.thenBy { it.first })
+
+            for ((chunkIdx, _, body) in remaining) {
+                if (used + body.length + 32 > maxChars) continue
+                selectedIndices.add(chunkIdx)
+                used += body.length + 32
+            }
+
+            return selectedIndices.sorted().joinToString("\n... [chunk gap] ...\n") { i ->
+                chunks[i].second
+            }.take(maxChars)
+        }
     }
 }

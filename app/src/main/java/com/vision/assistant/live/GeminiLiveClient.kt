@@ -32,6 +32,8 @@ class GeminiLiveClient(
         fun onTurnComplete()
         fun onInputTranscription(text: String)
         fun onOutputTranscription(text: String) {}
+        fun onInteractionStatusChanged(status: String) {}
+        fun onSessionResumptionUpdate(newHandle: String, resumable: Boolean) {}
         fun onToolCalls(calls: List<FunctionCallItem>)
         fun onGoAway()
         fun onClosed(code: Int, reason: String)
@@ -49,6 +51,9 @@ class GeminiLiveClient(
         voiceName: String,
         systemInstruction: String,
         includeTools: Boolean,
+        model: String = VisionConstants.GEMINI_MODEL,
+        resumptionHandle: String? = null,
+        enableDeepThinking: Boolean = false,
         listener: Listener
     ) {
         val url = "${VisionConstants.GEMINI_WS_ENDPOINT}?key=$apiKey"
@@ -58,7 +63,14 @@ class GeminiLiveClient(
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 socketOpen.set(true)
-                val setupPayload = buildSetupPayload(voiceName, systemInstruction, includeTools)
+                val setupPayload = buildSetupPayload(
+                    voiceName = voiceName,
+                    systemInstructionText = systemInstruction,
+                    includeTools = includeTools,
+                    model = model,
+                    resumptionHandle = resumptionHandle,
+                    enableDeepThinking = enableDeepThinking
+                )
                 val sent = ws.send(gson.toJson(setupPayload))
                 if (!sent) {
                     android.util.Log.w(TAG, "Failed to queue setup payload on WebSocket open")
@@ -178,11 +190,25 @@ class GeminiLiveClient(
         ws?.close(code, reason)
     }
 
-    private fun handleJsonMessage(raw: String, listener: Listener) {
+    internal fun handleJsonMessage(raw: String, listener: Listener) {
         val root = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() ?: return
 
         if (root.has("setupComplete")) {
             listener.onSetupComplete()
+        }
+
+        if (root.has("sessionResumptionUpdate")) {
+            val sru = root.getAsJsonObject("sessionResumptionUpdate")
+            val newHandle = sru.get("newHandle")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+            val resumable = sru.get("resumable")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
+            if (newHandle.isNotBlank() || !resumable) {
+                listener.onSessionResumptionUpdate(newHandle, resumable)
+            }
+        }
+
+        val rootStatus = root.get("interactionStatus")?.takeIf { !it.isJsonNull }?.asString
+        if (!rootStatus.isNullOrBlank()) {
+            listener.onInteractionStatusChanged(rootStatus.trim().uppercase())
         }
 
         if (root.has("goAway")) {
@@ -198,6 +224,10 @@ class GeminiLiveClient(
 
         if (root.has("serverContent")) {
             val sc = root.getAsJsonObject("serverContent")
+            val scStatus = sc.get("interactionStatus")?.takeIf { !it.isJsonNull }?.asString
+            if (!scStatus.isNullOrBlank()) {
+                listener.onInteractionStatusChanged(scStatus.trim().uppercase())
+            }
             if (sc.has("interrupted") && sc.get("interrupted").asBoolean) {
                 listener.onInterrupted()
             }
@@ -252,51 +282,71 @@ class GeminiLiveClient(
         return result
     }
 
-    private fun buildSetupPayload(
-        voiceName: String,
-        systemInstructionText: String,
-        includeTools: Boolean
-    ): JsonObject {
-        val prebuilt = JsonObject().apply { addProperty("voiceName", voiceName) }
-        val voiceConfig = JsonObject().apply { add("prebuiltVoiceConfig", prebuilt) }
-        val speechConfig = JsonObject().apply { add("voiceConfig", voiceConfig) }
-        val modalities = JsonArray().apply { add("AUDIO") }
-        val generationConfig = JsonObject().apply {
-            add("responseModalities", modalities)
-            add("speechConfig", speechConfig)
-        }
-
-        val setup = JsonObject().apply {
-            addProperty("model", VisionConstants.GEMINI_MODEL)
-            add("generationConfig", generationConfig)
-            if (systemInstructionText.isNotBlank()) {
-                val sysParts = JsonArray().apply {
-                    add(JsonObject().apply { addProperty("text", systemInstructionText) })
-                }
-                add("systemInstruction", JsonObject().apply { add("parts", sysParts) })
-            }
-            val vad = JsonObject().apply {
-                addProperty("disabled", false)
-                addProperty("silenceDurationMs", 600)
-            }
-            add("realtimeInputConfig", JsonObject().apply {
-                add("automaticActivityDetection", vad)
-            })
-            add("inputAudioTranscription", JsonObject())
-            add("outputAudioTranscription", JsonObject())
-            if (includeTools) {
-                val toolEntry = JsonObject().apply {
-                    add("functionDeclarations", ToolDeclarations.buildFunctionDeclarations())
-                }
-                add("tools", JsonArray().apply { add(toolEntry) })
-            }
-        }
-
-        return JsonObject().apply { add("setup", setup) }
-    }
-
     companion object {
         private const val TAG = "GeminiLiveClient"
+
+        internal fun buildSetupPayload(
+            voiceName: String,
+            systemInstructionText: String,
+            includeTools: Boolean,
+            model: String = VisionConstants.GEMINI_MODEL,
+            resumptionHandle: String? = null,
+            enableDeepThinking: Boolean = false
+        ): JsonObject {
+            val prebuilt = JsonObject().apply { addProperty("voiceName", voiceName) }
+            val voiceConfig = JsonObject().apply { add("prebuiltVoiceConfig", prebuilt) }
+            val speechConfig = JsonObject().apply { add("voiceConfig", voiceConfig) }
+            val modalities = JsonArray().apply { add("AUDIO") }
+            val isGemini4Live = model.contains("gemini-4-live", ignoreCase = true)
+
+            val generationConfig = JsonObject().apply {
+                add("responseModalities", modalities)
+                add("speechConfig", speechConfig)
+                if (isGemini4Live) {
+                    add("thinkingConfig", JsonObject().apply {
+                        addProperty("thinkingLevel", if (enableDeepThinking) "LOW" else "MINIMAL")
+                    })
+                }
+            }
+
+            val setup = JsonObject().apply {
+                addProperty("model", model)
+                add("generationConfig", generationConfig)
+                if (systemInstructionText.isNotBlank()) {
+                    val sysParts = JsonArray().apply {
+                        add(JsonObject().apply { addProperty("text", systemInstructionText) })
+                    }
+                    add("systemInstruction", JsonObject().apply { add("parts", sysParts) })
+                }
+                val vad = JsonObject().apply {
+                    addProperty("disabled", false)
+                    addProperty("silenceDurationMs", 600)
+                }
+                add("realtimeInputConfig", JsonObject().apply {
+                    add("automaticActivityDetection", vad)
+                })
+                add("sessionResumption", JsonObject().apply {
+                    if (!resumptionHandle.isNullOrBlank()) {
+                        addProperty("handle", resumptionHandle)
+                    }
+                })
+                add("inputAudioTranscription", JsonObject())
+                add("outputAudioTranscription", JsonObject())
+                if (includeTools) {
+                    val toolEntry = JsonObject().apply {
+                        add(
+                            "functionDeclarations",
+                            ToolDeclarations.buildFunctionDeclarations(
+                                nonBlockingAsync = isGemini4Live && enableDeepThinking
+                            )
+                        )
+                    }
+                    add("tools", JsonArray().apply { add(toolEntry) })
+                }
+            }
+
+            return JsonObject().apply { add("setup", setup) }
+        }
 
         internal fun buildRealtimeImagePayload(jpegBytes: ByteArray): JsonObject {
             val b64 = java.util.Base64.getEncoder().encodeToString(jpegBytes)

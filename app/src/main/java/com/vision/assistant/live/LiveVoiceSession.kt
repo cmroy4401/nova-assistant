@@ -60,6 +60,9 @@ class LiveVoiceSession(
     private val pendingVoiceReconnect = AtomicBoolean(false)
     private val greetedThisSession = AtomicBoolean(false)
 
+    private val contextManager = com.vision.assistant.data.ConversationContextManager(context)
+    private val chatHistoryStore = com.vision.assistant.data.ChatHistoryStore(context)
+
     @Volatile
     private var currentState: OrbState = OrbState.LISTENING
     @Volatile
@@ -70,6 +73,14 @@ class LiveVoiceSession(
     private var setupCompleted = false
     @Volatile
     private var lastPlaybackActiveMs = 0L
+    @Volatile
+    private var currentLiveModel = com.vision.assistant.data.VisionConstants.GEMINI_MODEL
+    @Volatile
+    private var activeResumptionHandle: String? = null
+    @Volatile
+    private var modelInteractionStatus = "IDLE"
+    @Volatile
+    private var lastUserQueryHint = ""
 
     private var client: GeminiLiveClient? = null
     private var silenceWatchJob: Job? = null
@@ -77,6 +88,10 @@ class LiveVoiceSession(
     fun start() {
         if (!active.compareAndSet(false, true)) return
         greetedThisSession.set(false)
+        reconnectCount = 0
+        currentLiveModel = com.vision.assistant.data.VisionConstants.GEMINI_MODEL
+        activeResumptionHandle = null
+        modelInteractionStatus = "IDLE"
         val apiKey = prefs.getApiKey()
         if (apiKey.isNullOrBlank()) {
             onError("add your api key in settings")
@@ -168,13 +183,18 @@ class LiveVoiceSession(
         pendingVoiceReconnect.set(true)
     }
 
-    private fun connectSocket(apiKey: String) {
+    private fun connectSocket(apiKey: String, isReconnect: Boolean = false) {
         if (!active.get()) return
         setupCompleted = false
         val newClient = GeminiLiveClient()
         client = newClient
 
-        val memoryContext = com.vision.assistant.data.VisionMemoryStore(context).formatForPrompt()
+        val queryHint = lastUserQueryHint.ifBlank {
+            chatHistoryStore.getAll().lastOrNull { it.isUser }?.text.orEmpty()
+        }
+        val memoryContext = com.vision.assistant.data.VisionMemoryStore(context).formatForPrompt(queryHint)
+        val historyContext = contextManager.buildSessionHistoryContext(chatHistoryStore)
+        val recoveryContext = contextManager.buildRecoveryContext(isReconnect = isReconnect)
         val cloudRules = prefs.getCachedCloudRules()
         val rulesUrl = prefs.getCloudRulesUrl()
         if (!rulesUrl.isNullOrBlank()) {
@@ -193,7 +213,9 @@ class LiveVoiceSession(
             language = prefs.getLanguage(),
             memoryContext = memoryContext,
             cloudRules = cloudRules,
-            activeAttachmentSummary = attSummary
+            activeAttachmentSummary = attSummary,
+            conversationHistoryContext = historyContext,
+            recoveryContext = recoveryContext
         )
 
         newClient.connect(
@@ -201,10 +223,14 @@ class LiveVoiceSession(
             voiceName = prefs.getVoice(),
             systemInstruction = prompt,
             includeTools = true,
+            model = currentLiveModel,
+            resumptionHandle = if (isReconnect) activeResumptionHandle else null,
+            enableDeepThinking = false,
             listener = object : GeminiLiveClient.Listener {
                 override fun onSetupComplete() {
                     setupCompleted = true
                     reconnectCount = 0
+                    modelInteractionStatus = "IDLE"
                     markActivity()
                     val firstConnect = greetedThisSession.compareAndSet(false, true)
                     if (firstConnect) {
@@ -226,6 +252,7 @@ class LiveVoiceSession(
 
                 override fun onInterrupted() {
                     markActivity()
+                    modelInteractionStatus = "IDLE"
                     pcmPlayer.interrupt()
                     if (pendingVoiceReconnect.getAndSet(false)) {
                         reconnectQuietly()
@@ -236,6 +263,28 @@ class LiveVoiceSession(
                     }
                 }
 
+                override fun onInteractionStatusChanged(status: String) {
+                    if (!active.get()) return
+                    modelInteractionStatus = status
+                    markActivity()
+                    when (status) {
+                        "IN_PROGRESS" -> if (!pcmPlayer.isPlaying()) {
+                            updateState(OrbState.THINKING)
+                        }
+                        "IDLE" -> if (!toolRunning.get() && !pcmPlayer.isPlaying()) {
+                            updateState(OrbState.LISTENING)
+                        }
+                    }
+                }
+
+                override fun onSessionResumptionUpdate(newHandle: String, resumable: Boolean) {
+                    if (resumable && newHandle.isNotBlank()) {
+                        activeResumptionHandle = newHandle
+                    } else if (!resumable) {
+                        activeResumptionHandle = null
+                    }
+                }
+
                 override fun onTurnComplete() {
                     markActivity()
                     if (pendingVoiceReconnect.getAndSet(false)) {
@@ -243,11 +292,15 @@ class LiveVoiceSession(
                             pcmPlayer.awaitDrain(6_000L)
                             if (active.get()) reconnectQuietly()
                         }
+                    } else if (modelInteractionStatus == "IDLE" && !toolRunning.get() && !pcmPlayer.isPlaying()) {
+                        updateState(OrbState.LISTENING)
                     }
                 }
 
                 override fun onInputTranscription(text: String) {
                     markActivity()
+                    lastUserQueryHint = text
+                    toolDispatcher.setActiveUserGoal(text)
                     toolDispatcher.resetTaskState()
                     com.vision.assistant.service.VisionController.getInstance(context)
                         .recordUserTranscript(text)
@@ -273,6 +326,19 @@ class LiveVoiceSession(
 
                 override fun onClosed(code: Int, reason: String) {
                     if (!active.get()) return
+                    if (!setupCompleted &&
+                        code != 1000 &&
+                        currentLiveModel == com.vision.assistant.data.VisionConstants.GEMINI_MODEL
+                    ) {
+                        android.util.Log.w(
+                            "LiveVoiceSession",
+                            "Primary model closed before setup (code=$code); switching to fallback"
+                        )
+                        currentLiveModel = com.vision.assistant.data.VisionConstants.GEMINI_LIVE_FALLBACK_MODEL
+                        activeResumptionHandle = null
+                        connectSocket(apiKey, isReconnect = false)
+                        return
+                    }
                     if (code != 1000 && code != 1001) {
                         val note = if (reason.isNotBlank()) "ws $code ${reason.take(20)}" else "ws $code"
                         onError(note.lowercase())
@@ -282,6 +348,21 @@ class LiveVoiceSession(
 
                 override fun onFailure(errorSummary: String, isTransient: Boolean) {
                     if (!active.get()) return
+                    if (!setupCompleted &&
+                        currentLiveModel == com.vision.assistant.data.VisionConstants.GEMINI_MODEL
+                    ) {
+                        android.util.Log.w(
+                            "LiveVoiceSession",
+                            "Primary model setup failed ($errorSummary); switching to fallback"
+                        )
+                        currentLiveModel = com.vision.assistant.data.VisionConstants.GEMINI_LIVE_FALLBACK_MODEL
+                        activeResumptionHandle = null
+                        scope.launch {
+                            delay(250L)
+                            if (active.get()) connectSocket(apiKey, isReconnect = false)
+                        }
+                        return
+                    }
                     if (isTransient && reconnectCount < MAX_RECONNECTS) {
                         reconnectCount++
                         scope.launch {
@@ -408,7 +489,7 @@ class LiveVoiceSession(
         client?.close(1000, "reconnect")
         client = null
         if (active.get()) {
-            connectSocket(apiKey)
+            connectSocket(apiKey, isReconnect = true)
         }
     }
 
@@ -418,7 +499,7 @@ class LiveVoiceSession(
             while (isActive && active.get()) {
                 delay(500L)
                 val idleMs = SystemClock.elapsedRealtime() - lastActivityMs
-                val busy = pcmPlayer.isPlaying() || toolRunning.get()
+                val busy = pcmPlayer.isPlaying() || toolRunning.get() || modelInteractionStatus == "IN_PROGRESS"
                 if (!busy && idleMs >= SILENCE_TIMEOUT_MS) {
                     stopInternal(notify = true)
                     break

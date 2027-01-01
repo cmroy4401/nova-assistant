@@ -4,11 +4,33 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 
 /**
- * Builds Gemini Live functionDeclarations for all 16 screen and direct phone-control tools.
+ * Builds Gemini Live & REST functionDeclarations for all 65+ screen and direct phone-control tools.
  */
 object ToolDeclarations {
 
-    fun buildFunctionDeclarations(): JsonArray {
+    private val ASYNC_CAPABLE_TOOLS = setOf(
+        "inspect_screen", "look_at_screen", "tap", "swipe", "scroll_and_tap", "watch_screen",
+        "open_app", "open_url", "deep_think_plan", "save_project_file", "github_create_repo",
+        "github_push_file", "github_push_project", "github_check_status", "edit_photo",
+        "create_collage", "edit_video", "photos_to_video", "run_routine", "mcp_call_tool",
+        "web_search_summary", "read_document_summary", "analyze_gallery_photo", "ask_attached_file"
+    )
+
+    fun buildFunctionDeclarations(nonBlockingAsync: Boolean = false): JsonArray {
+        val raw = buildBaseDeclarations()
+        if (nonBlockingAsync) {
+            for (i in 0 until raw.size()) {
+                val obj = raw[i].asJsonObject
+                val toolName = obj.get("name")?.asString.orEmpty()
+                if (toolName in ASYNC_CAPABLE_TOOLS) {
+                    obj.addProperty("behavior", "NON_BLOCKING")
+                }
+            }
+        }
+        return raw
+    }
+
+    private fun buildBaseDeclarations(): JsonArray {
         return JsonArray().apply {
             add(decl("inspect_screen", "Inspect up to 100 labeled interactive elements on the current screen, including normalized xy=(x,y) centers and viewId hints."))
             add(decl("look_at_screen", "Take a live HD Set-of-Mark visual screenshot (1080p, 0..1000 coordinate grid, numbered [index] element boxes, and offline Hindi/English OCR text with xy coordinates) so you can see icons, photos, sliders, and exact tap spots."))
@@ -717,10 +739,15 @@ object ToolDeclarations {
             add(
                 decl(
                     "remember_fact",
-                    "Save a lasting fact, preference, or personal rule the user told you (e.g. favourite app, name, trading habit, or custom shortcut). Never save greetings or one-off commands.",
+                    "Save a lasting fact, preference, instruction, ongoing project, or routine rule the user told you (never save passwords/PINs/OTPs).",
                     props = mapOf(
                         "key" to prop("string", "Short topic key (e.g. favourite_editor, user_goal)"),
-                        "value" to prop("string", "Concise fact or rule to remember")
+                        "value" to prop("string", "Concise fact or rule to remember"),
+                        "category" to prop(
+                            "string",
+                            "Memory category",
+                            listOf("preference", "instruction", "project", "fact", "routine")
+                        )
                     ),
                     required = listOf("key", "value")
                 )

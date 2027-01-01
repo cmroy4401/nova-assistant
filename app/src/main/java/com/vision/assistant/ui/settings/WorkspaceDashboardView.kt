@@ -275,11 +275,20 @@ fun WorkspaceDashboardView(onBack: () -> Unit) {
                     Spacer(modifier = Modifier.height(8.dp))
                     DashAction("add routine", palette.primary) {
                         if (routineNameDraft.isNotBlank() && routineDescDraft.isNotBlank()) {
-                            routineStore.saveRoutine(routineNameDraft, routineDescDraft, "[]")
-                            routineNameDraft = ""
-                            routineDescDraft = ""
-                            refreshAll()
-                            statusMsg = "saved routine"
+                            val stepTask = com.google.gson.JsonObject().apply {
+                                addProperty("tool", "deep_think_plan")
+                                add("args", com.google.gson.JsonObject().apply {
+                                    addProperty("task", routineDescDraft.trim())
+                                })
+                            }
+                            val stepsJson = com.google.gson.JsonArray().apply { add(stepTask) }.toString()
+                            val saveRes = routineStore.saveRoutineDetailed(routineNameDraft, routineDescDraft, stepsJson)
+                            if (saveRes.ok) {
+                                routineNameDraft = ""
+                                routineDescDraft = ""
+                                refreshAll()
+                            }
+                            statusMsg = saveRes.message
                         }
                     }
                 }

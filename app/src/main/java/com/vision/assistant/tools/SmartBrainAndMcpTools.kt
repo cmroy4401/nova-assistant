@@ -18,7 +18,7 @@ class SmartBrainAndMcpTools(private val prefs: VisionPreferences) {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(55, TimeUnit.SECONDS)
         .build()
 
     fun deepThinkPlan(task: String, contextText: String = "", mode: String = "pro"): JsonObject {
@@ -35,31 +35,11 @@ class SmartBrainAndMcpTools(private val prefs: VisionPreferences) {
             com.vision.assistant.data.VisionConstants.GEMINI_REST_PRO_MODELS
         }
 
-        val prompt = buildString {
-            appendLine("You are Vision's Deep Engineering & Strategy Brain.")
-            appendLine("Give a precise, ready-to-execute solution. If the user needs website or code files, output complete clean code ready to write via save_project_file.")
-            appendLine()
-            appendLine("TASK:")
-            appendLine(cleanTask)
-            if (contextText.isNotBlank()) {
-                appendLine()
-                appendLine("CONTEXT:")
-                appendLine(contextText.trim().take(4000))
-            }
-        }
-
-        val payload = JsonObject().apply {
-            add("contents", JsonArray().apply {
-                add(JsonObject().apply {
-                    add("parts", JsonArray().apply {
-                        add(JsonObject().apply { addProperty("text", prompt) })
-                    })
-                })
-            })
-        }
+        val prompt = buildStructuredPlannerPrompt(cleanTask, contextText)
 
         var lastError = "Reasoning request failed."
         for (model in modelsToTry) {
+            val payload = buildDeepThinkPayload(prompt, model)
             val url = "$GEMINI_REST_BASE/$model:generateContent?key=$apiKey"
             val req = Request.Builder()
                 .url(url)
@@ -80,9 +60,17 @@ class SmartBrainAndMcpTools(private val prefs: VisionPreferences) {
                 null
             }
             if (!outcome.isNullOrBlank()) {
+                val parsed = parseStructuredPlan(outcome)
+                android.util.Log.i(
+                    "SmartBrain",
+                    "deepThinkPlan succeeded model=$model structured=${parsed.structuredValid} steps=${parsed.stepCount}"
+                )
                 return JsonObject().apply {
                     addProperty("ok", true)
                     addProperty("model", model)
+                    addProperty("structured_valid", parsed.structuredValid)
+                    addProperty("step_count", parsed.stepCount)
+                    if (parsed.planJson != null) add("plan", parsed.planJson)
                     addProperty("response", outcome.take(8000))
                 }
             }
@@ -370,6 +358,105 @@ class SmartBrainAndMcpTools(private val prefs: VisionPreferences) {
                     resp.body?.string()?.trim()?.ifEmpty { null }
                 }
             }.getOrNull()
+        }
+
+        data class StructuredPlanParseResult(
+            val structuredValid: Boolean,
+            val stepCount: Int,
+            val planJson: JsonObject?
+        )
+
+        fun buildStructuredPlannerPrompt(task: String, contextText: String = ""): String {
+            return buildString {
+                appendLine("You are Vision's Deep Engineering & Strategy Brain.")
+                appendLine("Respond with ONE valid JSON object (no markdown commentary outside JSON) following this exact schema:")
+                appendLine("{")
+                appendLine("  \"goal\": \"concise overall objective\",")
+                appendLine("  \"steps\": [")
+                appendLine("    {")
+                appendLine("      \"step_number\": 1,")
+                appendLine("      \"title\": \"short action step\",")
+                appendLine("      \"tool\": \"exact Vision tool name (e.g. save_project_file, inspect_screen, deep_think_plan, open_url)\",")
+                appendLine("      \"expected_result\": \"what proves this step worked\",")
+                appendLine("      \"failure_condition\": \"what indicates failure or fallback needed\"")
+                appendLine("    }")
+                appendLine("  ],")
+                appendLine("  \"verification_method\": \"how to verify final task completion objectively\",")
+                appendLine("  \"final_status\": \"ready_to_execute\",")
+                appendLine("  \"code_or_solution\": \"optional complete code/solution ready for save_project_file\"")
+                appendLine("}")
+                appendLine()
+                appendLine("TASK:")
+                appendLine(task.trim())
+                if (contextText.isNotBlank()) {
+                    appendLine()
+                    appendLine("CONTEXT:")
+                    appendLine(contextText.trim().take(4000))
+                }
+            }
+        }
+
+        fun buildDeepThinkPayload(prompt: String, model: String): JsonObject {
+            return JsonObject().apply {
+                add("contents", JsonArray().apply {
+                    add(JsonObject().apply {
+                        add("parts", JsonArray().apply {
+                            add(JsonObject().apply { addProperty("text", prompt) })
+                        })
+                    })
+                })
+                if (model.contains("gemini-4-hydrogen", ignoreCase = true)) {
+                    add("generationConfig", JsonObject().apply {
+                        add("thinkingConfig", JsonObject().apply {
+                            addProperty("thinkingLevel", "HIGH")
+                        })
+                    })
+                }
+            }
+        }
+
+        fun parseStructuredPlan(rawOutput: String): StructuredPlanParseResult {
+            val cleaned = rawOutput.trim()
+                .removePrefix("```json")
+                .removePrefix("```JSON")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+
+            val candidate = if (cleaned.startsWith("{")) {
+                cleaned
+            } else {
+                val start = cleaned.indexOf('{')
+                val end = cleaned.lastIndexOf('}')
+                if (start in 0 until end) cleaned.substring(start, end + 1) else ""
+            }
+            if (candidate.isEmpty()) {
+                return StructuredPlanParseResult(false, 0, null)
+            }
+
+            val obj = runCatching {
+                val el = JsonParser.parseString(candidate)
+                if (el.isJsonObject) el.asJsonObject else null
+            }.getOrNull() ?: return StructuredPlanParseResult(false, 0, null)
+
+            val goal = obj.get("goal")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+            val stepsArr = obj.get("steps")?.takeIf { it.isJsonArray }?.asJsonArray
+            if (goal.isEmpty() || stepsArr == null || stepsArr.size() == 0) {
+                return StructuredPlanParseResult(false, 0, obj)
+            }
+
+            var validSteps = 0
+            for (i in 0 until stepsArr.size()) {
+                val step = stepsArr[i].takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                val title = step.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                val tool = step.get("tool")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                if (title.isNotEmpty() || tool.isNotEmpty()) validSteps++
+            }
+            return StructuredPlanParseResult(
+                structuredValid = validSteps > 0,
+                stepCount = validSteps,
+                planJson = obj
+            )
         }
     }
 }

@@ -6,14 +6,17 @@ import com.vision.assistant.data.VisionConstants
 import com.vision.assistant.data.VisionPreferences
 import java.util.ArrayDeque
 import java.util.concurrent.Callable
+import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Dispatches all 16 tools with safety guards, 25-step budget, 3-repeat stuck check,
- * 5s timeout, cancel flag, and a 50-entry in-memory audit log (never logging typed text or keys).
+ * Dispatches all 65+ tools with safety guards, 40-step budget, 3-repeat stuck check,
+ * per-tool timeouts, active-Future cancellation, and a 50-entry in-memory audit log (never logging typed text or keys).
  */
 class ToolDispatcher(
     context: Context,
@@ -35,17 +38,29 @@ class ToolDispatcher(
     private val docVisionTools = DocAndVisionTools(context.applicationContext, prefs, photoTools)
     private val routineStore = com.vision.assistant.data.VisionRoutineStore(context.applicationContext)
     private val memoryStore = com.vision.assistant.data.VisionMemoryStore(context.applicationContext)
+    private val contextManager = com.vision.assistant.data.ConversationContextManager(context.applicationContext)
     private val executor = Executors.newSingleThreadExecutor()
 
     private val cancelled = AtomicBoolean(false)
+    private val activeFuture = AtomicReference<Future<*>?>(null)
     private var stepsUsed = 0
     private var lastActionSignature = ""
     private var repeatCount = 0
+    @Volatile
+    private var currentGoal = ""
 
     private val auditLog = ArrayDeque<AuditEntry>(MAX_AUDIT_ENTRIES)
 
+    fun setActiveUserGoal(goal: String) {
+        val cleaned = goal.trim()
+        if (cleaned.isNotEmpty()) {
+            currentGoal = cleaned.take(240)
+        }
+    }
+
     fun resetTaskState() {
         cancelled.set(false)
+        activeFuture.getAndSet(null)?.cancel(true)
         stepsUsed = 0
         lastActionSignature = ""
         repeatCount = 0
@@ -53,6 +68,7 @@ class ToolDispatcher(
 
     fun cancel() {
         cancelled.set(true)
+        activeFuture.getAndSet(null)?.cancel(true)
     }
 
     fun isPhoneTaskTool(name: String): Boolean {
@@ -92,19 +108,32 @@ class ToolDispatcher(
             repeatCount = 1
         }
 
+        if (name == "run_routine") {
+            stepsUsed++
+            return recordAndReturn(name, handleRunRoutine(args.str("name")))
+        }
+
         if (name != "task_done") {
             stepsUsed++
         }
 
         val timeoutSec = timeoutForTool(name)
         val future = executor.submit(Callable { executeTool(name, args) })
+        activeFuture.set(future)
         val result = try {
             future.get(timeoutSec, TimeUnit.SECONDS)
+        } catch (_: CancellationException) {
+            fail("cancelled", "Stopped by user.")
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            fail("cancelled", "Stopped by user.")
         } catch (_: TimeoutException) {
             future.cancel(true)
             fail("timeout", "Tool '$name' timed out after $timeoutSec seconds.")
         } catch (t: Throwable) {
             fail("tool_error", t.message ?: "Tool execution failed.")
+        } finally {
+            activeFuture.compareAndSet(future, null)
         }
 
         return recordAndReturn(name, result)
@@ -363,19 +392,30 @@ class ToolDispatcher(
             "remember_fact" -> {
                 val key = args.str("key").trim()
                 val value = args.str("value").trim()
+                val category = args.str("category")
                 if (key.isEmpty() || value.isEmpty()) {
                     fail("invalid_args", "Provide both key and value to remember.")
                 } else {
-                    memoryStore.saveMemory(key, value)
-                    JsonObject().apply {
-                        addProperty("ok", true)
-                        addProperty("saved_key", key)
-                        addProperty("saved_value", value)
+                    val saved = memoryStore.saveMemory(key, value, category)
+                    if (!saved) {
+                        fail(
+                            "sensitive_memory_blocked",
+                            "Refused to store passwords, PINs, OTPs, CVVs, or card numbers in memory."
+                        )
+                    } else {
+                        JsonObject().apply {
+                            addProperty("ok", true)
+                            addProperty("saved_key", key)
+                            addProperty("saved_value", value)
+                            if (category.isNotBlank()) addProperty("category", category)
+                        }
                     }
                 }
             }
             "task_done" -> {
                 val summary = args.str("summary")
+                currentGoal = ""
+                contextManager.clearActiveTask()
                 resetTaskState()
                 JsonObject().apply {
                     addProperty("ok", true)
@@ -394,15 +434,16 @@ class ToolDispatcher(
     ): JsonObject {
         return when (action.lowercase().trim()) {
             "create", "save", "add" -> {
-                val ok = routineStore.saveRoutine(name, description, stepsJson)
-                if (ok) {
+                val res = routineStore.saveRoutineDetailed(name, description, stepsJson)
+                if (res.ok) {
                     JsonObject().apply {
                         addProperty("ok", true)
                         addProperty("routine", name.trim().lowercase())
-                        addProperty("message", "Saved routine '${name.trim()}'.")
+                        addProperty("steps_count", res.stepsCount)
+                        addProperty("message", res.message)
                     }
                 } else {
-                    fail("invalid_routine", "Provide routine name and description or steps_json.")
+                    fail(res.error ?: "invalid_routine", res.message)
                 }
             }
             "list" -> {
@@ -441,24 +482,30 @@ class ToolDispatcher(
         val routine = routineStore.findRoutine(name)
             ?: return fail("routine_not_found", "Routine '$name' not found. Available: ${routineStore.listAll().joinToString(", ") { it.name }}")
 
-        val stepResults = com.google.gson.JsonArray()
+        if (routine.steps.isEmpty()) {
+            return fail("empty_routine", "Routine '${routine.name}' has no executable steps.")
+        }
+
+        val executed = ArrayList<Pair<String, JsonObject>>()
         for (step in routine.steps) {
-            if (step.tool == "run_routine" || step.tool == "manage_routine") continue
-            val res = runCatching { executeTool(step.tool, step.args) }.getOrElse {
+            if (cancelled.get()) {
+                executed.add(step.tool to fail("cancelled", "Routine cancelled by user."))
+                break
+            }
+            if (step.tool == "run_routine" || step.tool == "manage_routine") {
+                executed.add(step.tool to fail("invalid_routine_step", "Recursive routine step '${step.tool}' blocked."))
+                break
+            }
+            val res = runCatching { dispatch(step.tool, step.args) }.getOrElse {
                 fail("step_error", it.message ?: "Failed")
             }
-            stepResults.add(JsonObject().apply {
-                addProperty("tool", step.tool)
-                add("output", res)
-            })
+            executed.add(step.tool to res)
+            val stepOk = res.get("ok")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
+            if (!stepOk) {
+                break
+            }
         }
-        return JsonObject().apply {
-            addProperty("ok", true)
-            addProperty("routine", routine.name)
-            addProperty("description", routine.description)
-            addProperty("steps_executed", stepResults.size())
-            add("results", stepResults)
-        }
+        return evaluateRoutineSteps(routine.name, routine.description, routine.steps.size, executed)
     }
 
     private fun handleListMemories(): JsonObject {
@@ -467,6 +514,7 @@ class ToolDispatcher(
         all.forEachIndexed { idx, m ->
             arr.add(JsonObject().apply {
                 addProperty("index", idx + 1)
+                addProperty("category", m.category)
                 addProperty("key", m.key)
                 addProperty("value", m.value)
                 addProperty("uses", m.useCount)
@@ -519,6 +567,15 @@ class ToolDispatcher(
                 auditLog.removeFirst()
             }
             auditLog.addLast(AuditEntry(System.currentTimeMillis(), tool, ok, err))
+        }
+        if (tool != "task_done" && tool != "list_memories" && tool != "wait") {
+            contextManager.updateActiveTask(
+                goal = currentGoal,
+                lastTool = tool,
+                lastOk = ok,
+                lastError = err,
+                stepCount = stepsUsed
+            )
         }
         return result
     }
@@ -573,5 +630,42 @@ class ToolDispatcher(
         private const val SCREEN_ACTION_TIMEOUT_SECONDS = 16L
         private const val LONG_TOOL_TIMEOUT_SECONDS = 60L
         private const val MAX_AUDIT_ENTRIES = 50
+
+        fun evaluateRoutineSteps(
+            routineName: String,
+            description: String,
+            totalPlannedSteps: Int,
+            executed: List<Pair<String, JsonObject>>
+        ): JsonObject {
+            val stepResults = com.google.gson.JsonArray()
+            var completedCount = 0
+            var failedCount = 0
+            for ((tool, res) in executed) {
+                val stepOk = res.get("ok")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
+                if (stepOk) completedCount++ else failedCount++
+                stepResults.add(JsonObject().apply {
+                    addProperty("tool", tool)
+                    addProperty("ok", stepOk)
+                    add("output", res)
+                })
+            }
+            val allSucceeded = failedCount == 0 && executed.size >= totalPlannedSteps && totalPlannedSteps > 0
+            val status = when {
+                allSucceeded -> "completed"
+                completedCount > 0 -> "partial"
+                else -> "failed"
+            }
+            return JsonObject().apply {
+                addProperty("ok", allSucceeded)
+                addProperty("status", status)
+                addProperty("routine", routineName)
+                addProperty("description", description)
+                addProperty("total_steps", totalPlannedSteps)
+                addProperty("completed_steps", completedCount)
+                addProperty("failed_steps", failedCount)
+                addProperty("steps_executed", executed.size)
+                add("results", stepResults)
+            }
+        }
     }
 }

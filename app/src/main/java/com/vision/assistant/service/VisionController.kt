@@ -120,6 +120,7 @@ class VisionController private constructor(context: Context) {
                     }
                     appendBubble(isUser = false, chunk = msg)
                 } else {
+                    toolDispatcher.setActiveUserGoal(text)
                     val history = _chatBubbles.value.dropLast(1).map { it.isUser to it.text }
                     val res = attachmentManager.sendTextChatTurn(text, history, toolDispatcher)
                     _activeAttachment.value = attachmentManager.currentAttachment

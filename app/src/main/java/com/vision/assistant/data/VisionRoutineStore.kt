@@ -25,11 +25,26 @@ class VisionRoutineStore(context: Context) {
         val builtIn: Boolean = false
     )
 
+    data class RoutineSaveResult(
+        val ok: Boolean,
+        val error: String? = null,
+        val message: String,
+        val stepsCount: Int = 0
+    )
+
     fun saveRoutine(name: String, description: String, stepsJson: String): Boolean {
+        return saveRoutineDetailed(name, description, stepsJson).ok
+    }
+
+    fun saveRoutineDetailed(name: String, description: String, stepsJson: String): RoutineSaveResult {
         val cleanName = name.trim().lowercase()
-        if (cleanName.isEmpty()) return false
-        val parsedSteps = parseStepsArray(stepsJson)
-        if (parsedSteps.isEmpty() && description.isBlank()) return false
+        if (cleanName.isEmpty()) {
+            return RoutineSaveResult(false, "invalid_routine_name", "Routine name cannot be empty.")
+        }
+        val (parsedSteps, errorMsg) = validateRoutineSteps(stepsJson)
+        if (errorMsg != null) {
+            return RoutineSaveResult(false, "invalid_routine_steps", errorMsg)
+        }
 
         val list = loadCustomRoutines().filterNot { it.name.equals(cleanName, ignoreCase = true) }.toMutableList()
         list.add(
@@ -42,7 +57,11 @@ class VisionRoutineStore(context: Context) {
             )
         )
         persistCustom(list.take(MAX_ROUTINES))
-        return true
+        return RoutineSaveResult(
+            ok = true,
+            message = "Saved routine '$cleanName' with ${parsedSteps.size} step(s).",
+            stepsCount = parsedSteps.size
+        )
     }
 
     fun deleteRoutine(name: String): Boolean {
@@ -80,8 +99,8 @@ class VisionRoutineStore(context: Context) {
                     val name = obj.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
                     val desc = obj.get("description")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
                     val stepsArr = obj.getAsJsonArray("steps")
-                    val steps = if (stepsArr != null) parseStepsJsonArray(stepsArr) else emptyList()
-                    if (name.isNotEmpty()) {
+                    val steps = if (stepsArr != null) parseStepsJsonArrayStrict(stepsArr).first else emptyList()
+                    if (name.isNotEmpty() && steps.isNotEmpty()) {
                         add(RoutineDef(name = name, description = desc, steps = steps, builtIn = false))
                     }
                 }
@@ -108,28 +127,6 @@ class VisionRoutineStore(context: Context) {
             )
         }
         prefs.edit().putString(KEY_ROUTINES, arr.toString()).apply()
-    }
-
-    private fun parseStepsArray(stepsJson: String): List<RoutineStep> {
-        val cleaned = stepsJson.trim()
-        if (cleaned.isEmpty()) return emptyList()
-        return runCatching {
-            val arr = JsonParser.parseString(cleaned).asJsonArray
-            parseStepsJsonArray(arr)
-        }.getOrDefault(emptyList())
-    }
-
-    private fun parseStepsJsonArray(arr: JsonArray): List<RoutineStep> {
-        return buildList {
-            for (i in 0 until minOf(arr.size(), 10)) {
-                val obj = arr[i].takeIf { it.isJsonObject }?.asJsonObject ?: continue
-                val tool = obj.get("tool")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
-                val args = obj.get("args")?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject()
-                if (tool.isNotEmpty()) {
-                    add(RoutineStep(tool = tool, args = args))
-                }
-            }
-        }
     }
 
     private fun builtInRoutines(): List<RoutineDef> = listOf(
@@ -171,5 +168,47 @@ class VisionRoutineStore(context: Context) {
         private const val PREFS_NAME = "vision_routines_store"
         private const val KEY_ROUTINES = "routines_json"
         private const val MAX_ROUTINES = 30
+        const val MAX_ROUTINE_STEPS = 10
+
+        fun validateRoutineSteps(stepsJson: String): Pair<List<RoutineStep>, String?> {
+            val cleaned = stepsJson.trim()
+            if (cleaned.isEmpty()) {
+                return emptyList<RoutineStep>() to "Routine steps cannot be empty. Provide a JSON array of 1 to $MAX_ROUTINE_STEPS steps."
+            }
+            val arr = runCatching {
+                val parsed = JsonParser.parseString(cleaned)
+                if (!parsed.isJsonArray) null else parsed.asJsonArray
+            }.getOrNull() ?: return emptyList<RoutineStep>() to "steps_json must be a valid JSON array."
+
+            if (arr.size() > MAX_ROUTINE_STEPS) {
+                return emptyList<RoutineStep>() to "Routine has ${arr.size()} steps; maximum allowed is $MAX_ROUTINE_STEPS steps."
+            }
+            return parseStepsJsonArrayStrict(arr)
+        }
+
+        private fun parseStepsJsonArrayStrict(arr: JsonArray): Pair<List<RoutineStep>, String?> {
+            val steps = ArrayList<RoutineStep>()
+            for (i in 0 until arr.size()) {
+                val obj = arr[i].takeIf { it.isJsonObject }?.asJsonObject
+                    ?: return emptyList<RoutineStep>() to "Step ${i + 1} must be a JSON object with 'tool' and optional 'args'."
+                val tool = obj.get("tool")?.takeIf { !it.isJsonNull }?.asString?.trim().orEmpty()
+                if (tool.isEmpty()) {
+                    return emptyList<RoutineStep>() to "Step ${i + 1} is missing a valid 'tool' name."
+                }
+                if (tool == "run_routine" || tool == "manage_routine") {
+                    return emptyList<RoutineStep>() to "Step ${i + 1} cannot invoke '$tool' inside a routine."
+                }
+                val argsEl = obj.get("args")
+                if (argsEl != null && !argsEl.isJsonNull && !argsEl.isJsonObject) {
+                    return emptyList<RoutineStep>() to "Step ${i + 1} 'args' must be a JSON object."
+                }
+                val args = argsEl?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject()
+                steps.add(RoutineStep(tool = tool, args = args))
+            }
+            if (steps.isEmpty()) {
+                return emptyList<RoutineStep>() to "Routine must include at least 1 valid step."
+            }
+            return steps to null
+        }
     }
 }

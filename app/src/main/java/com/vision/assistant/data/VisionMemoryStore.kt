@@ -1,31 +1,41 @@
 package com.vision.assistant.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import com.vision.assistant.tools.BlockedApps
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Lightweight persistent local memory store for Vision with smart LRU + frequency eviction.
- * Keeps up to 50 entries. When full, the least-used and oldest unused entry is automatically
- * evicted to make room for frequently used facts/commands.
+ * Persistent encrypted local memory store for Vision (up to 500 entries) with
+ * category tagging, credential blocking, and query-relevance + frequency retrieval.
  */
 class VisionMemoryStore(context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+
+    private val prefs: SharedPreferences by lazy {
+        createEncryptedOrFallbackPrefs(appContext)
+    }
 
     data class MemoryEntry(
         val key: String,
         val value: String,
         val timestamp: Long,
         val useCount: Int = 1,
-        val lastUsed: Long = timestamp
+        val lastUsed: Long = timestamp,
+        val category: String = CATEGORY_FACT
     )
 
-    fun saveMemory(key: String, value: String) {
+    fun saveMemory(key: String, value: String, category: String = ""): Boolean {
         val cleanKey = key.trim()
         val cleanValue = value.trim()
-        if (cleanKey.isEmpty() || cleanValue.isEmpty()) return
+        if (cleanKey.isEmpty() || cleanValue.isEmpty()) return false
+        if (isSensitiveMemory(cleanKey, cleanValue)) return false
 
+        val resolvedCategory = normalizeCategory(category).ifEmpty { inferCategory(cleanKey, cleanValue) }
         val now = System.currentTimeMillis()
         val entries = getAllMemories().toMutableList()
         val existingIdx = entries.indexOfFirst { it.key.equals(cleanKey, ignoreCase = true) }
@@ -39,12 +49,12 @@ class VisionMemoryStore(context: Context) {
                     value = cleanValue,
                     timestamp = prev.timestamp,
                     useCount = prev.useCount + 1,
-                    lastUsed = now
+                    lastUsed = now,
+                    category = resolvedCategory
                 )
             )
         } else {
             if (entries.size >= MAX_ENTRIES) {
-                // Evict least-used entry; break ties by oldest lastUsed timestamp
                 val evictIdx = entries.indices.minWithOrNull(
                     compareBy<Int>({ entries[it].useCount }, { entries[it].lastUsed })
                 )
@@ -52,10 +62,11 @@ class VisionMemoryStore(context: Context) {
                     entries.removeAt(evictIdx)
                 }
             }
-            entries.add(0, MemoryEntry(cleanKey, cleanValue, now, useCount = 1, lastUsed = now))
+            entries.add(0, MemoryEntry(cleanKey, cleanValue, now, useCount = 1, lastUsed = now, category = resolvedCategory))
         }
 
         persist(entries)
+        return true
     }
 
     fun markUsed(key: String) {
@@ -68,6 +79,7 @@ class VisionMemoryStore(context: Context) {
     }
 
     fun getAllMemories(): List<MemoryEntry> {
+        migrateLegacyPlaintextIfPresent()
         val raw = prefs.getString(KEY_MEMORIES, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
@@ -76,15 +88,17 @@ class VisionMemoryStore(context: Context) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val k = obj.optString("key").trim()
                     val v = obj.optString("value").trim()
-                    if (k.isNotEmpty() && v.isNotEmpty()) {
+                    if (k.isNotEmpty() && v.isNotEmpty() && !isSensitiveMemory(k, v)) {
                         val ts = obj.optLong("ts", 0L)
+                        val cat = normalizeCategory(obj.optString("cat")).ifEmpty { inferCategory(k, v) }
                         add(
                             MemoryEntry(
                                 key = k,
                                 value = v,
                                 timestamp = ts,
                                 useCount = obj.optInt("uses", 1).coerceAtLeast(1),
-                                lastUsed = obj.optLong("lastUsed", ts)
+                                lastUsed = obj.optLong("lastUsed", ts),
+                                category = cat
                             )
                         )
                     }
@@ -95,16 +109,9 @@ class VisionMemoryStore(context: Context) {
         }
     }
 
-    fun formatForPrompt(): String {
-        val memories = getAllMemories()
-            .sortedWith(compareByDescending<MemoryEntry> { it.useCount }.thenByDescending { it.lastUsed })
-        if (memories.isEmpty()) return ""
-        return buildString {
-            appendLine("Saved user memory:")
-            for (entry in memories.take(20)) {
-                appendLine("- ${entry.key}: ${entry.value}")
-            }
-        }.trim()
+    fun formatForPrompt(queryHint: String = ""): String {
+        val selected = selectRelevantMemories(getAllMemories(), queryHint, PROMPT_MEMORY_LIMIT)
+        return formatEntriesForPrompt(selected)
     }
 
     fun deleteMemory(keyOrIndex: String): Boolean {
@@ -124,6 +131,20 @@ class VisionMemoryStore(context: Context) {
 
     fun clear() {
         prefs.edit().remove(KEY_MEMORIES).apply()
+        runCatching {
+            appContext.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+        }
+    }
+
+    private fun migrateLegacyPlaintextIfPresent() {
+        val legacy = appContext.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+        val rawLegacy = legacy.getString(KEY_MEMORIES, null)
+        if (!rawLegacy.isNullOrBlank()) {
+            if (prefs.getString(KEY_MEMORIES, null).isNullOrBlank()) {
+                prefs.edit().putString(KEY_MEMORIES, rawLegacy).apply()
+            }
+            legacy.edit().remove(KEY_MEMORIES).apply()
+        }
     }
 
     private fun persist(entries: List<MemoryEntry>) {
@@ -136,6 +157,7 @@ class VisionMemoryStore(context: Context) {
                     put("ts", e.timestamp)
                     put("uses", e.useCount)
                     put("lastUsed", e.lastUsed)
+                    put("cat", e.category)
                 }
             )
         }
@@ -143,8 +165,116 @@ class VisionMemoryStore(context: Context) {
     }
 
     companion object {
-        private const val PREFS_NAME = "vision_persistent_memory"
+        private const val LEGACY_PREFS_NAME = "vision_persistent_memory"
+        private const val ENCRYPTED_PREFS_NAME = "vision_persistent_memory_enc"
         private const val KEY_MEMORIES = "memories_json"
         private const val MAX_ENTRIES = 500
+        private const val PROMPT_MEMORY_LIMIT = 20
+
+        const val CATEGORY_PREFERENCE = "preference"
+        const val CATEGORY_INSTRUCTION = "instruction"
+        const val CATEGORY_PROJECT = "project"
+        const val CATEGORY_FACT = "fact"
+        const val CATEGORY_ROUTINE = "routine"
+
+        private val VALID_CATEGORIES = setOf(
+            CATEGORY_PREFERENCE,
+            CATEGORY_INSTRUCTION,
+            CATEGORY_PROJECT,
+            CATEGORY_FACT,
+            CATEGORY_ROUTINE
+        )
+
+        private val SECRET_KEY_HINTS = listOf(
+            "password", "passcode", "pin", "cvv", "cvc", "otp",
+            "secret", "api_key", "apikey", "private key", "bank account", "atm pin"
+        )
+
+        private fun createEncryptedOrFallbackPrefs(appContext: Context): SharedPreferences {
+            return runCatching {
+                val masterKey = MasterKey.Builder(appContext)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build()
+                EncryptedSharedPreferences.create(
+                    appContext,
+                    ENCRYPTED_PREFS_NAME,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                )
+            }.getOrElse {
+                appContext.getSharedPreferences(ENCRYPTED_PREFS_NAME, Context.MODE_PRIVATE)
+            }
+        }
+
+        fun normalizeCategory(raw: String): String {
+            val cleaned = raw.trim().lowercase()
+            return if (cleaned in VALID_CATEGORIES) cleaned else ""
+        }
+
+        fun inferCategory(key: String, value: String): String {
+            val combined = "${key.lowercase()} ${value.lowercase()}"
+            return when {
+                combined.contains("rule") || combined.contains("always") || combined.contains("hamesha") ||
+                    combined.contains("never") || combined.contains("kabhi mat") || combined.contains("instruction") ->
+                    CATEGORY_INSTRUCTION
+                combined.contains("routine") || combined.contains("morning") || combined.contains("trading mode") ||
+                    combined.contains("sleep mode") ->
+                    CATEGORY_ROUTINE
+                combined.contains("project") || combined.contains("repo") || combined.contains("github") ||
+                    combined.contains("website") || combined.contains("app build") ->
+                    CATEGORY_PROJECT
+                combined.contains("prefer") || combined.contains("pasand") || combined.contains("favorite") ||
+                    combined.contains("favourite") || combined.contains("voice") || combined.contains("language") ->
+                    CATEGORY_PREFERENCE
+                else -> CATEGORY_FACT
+            }
+        }
+
+        fun isSensitiveMemory(key: String, value: String): Boolean {
+            val lowerKey = key.lowercase()
+            if (SECRET_KEY_HINTS.any { lowerKey.contains(it) }) return true
+            return BlockedApps.isSensitiveTextInput(
+                isPasswordNode = false,
+                nodeLabel = key,
+                textToType = value
+            )
+        }
+
+        fun selectRelevantMemories(
+            entries: List<MemoryEntry>,
+            queryHint: String,
+            limit: Int = PROMPT_MEMORY_LIMIT
+        ): List<MemoryEntry> {
+            if (entries.isEmpty() || limit <= 0) return emptyList()
+            val queryTokens = queryHint.lowercase()
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.length >= 3 }
+                .distinct()
+
+            return entries.sortedWith(
+                compareByDescending<MemoryEntry> { entry ->
+                    val hay = "${entry.key} ${entry.value} ${entry.category}".lowercase()
+                    val overlapScore = queryTokens.count { token -> hay.contains(token) } * 100
+                    val categoryBoost = when (entry.category) {
+                        CATEGORY_INSTRUCTION -> 30
+                        CATEGORY_PREFERENCE -> 20
+                        CATEGORY_PROJECT -> 15
+                        else -> 0
+                    }
+                    overlapScore + categoryBoost + entry.useCount.coerceAtMost(25)
+                }.thenByDescending { it.lastUsed }
+            ).take(limit)
+        }
+
+        fun formatEntriesForPrompt(entries: List<MemoryEntry>): String {
+            if (entries.isEmpty()) return ""
+            return buildString {
+                appendLine("Saved user memory (retrieved by relevance & priority):")
+                for (entry in entries) {
+                    appendLine("- [${entry.category}] ${entry.key}: ${entry.value}")
+                }
+            }.trim()
+        }
     }
 }
